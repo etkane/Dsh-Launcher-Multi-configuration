@@ -28,7 +28,7 @@ import time
 import tkinter as tk
 from dataclasses import dataclass, field
 from datetime import datetime
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any, Dict, List, Optional, Tuple
 
 # 系统托盘：优先用 pywin32（Windows 自带 Python 常已安装）；缺库则优雅降级（直接退出）。
@@ -364,6 +364,65 @@ EN_DICT.update({
     " 项。": " item(s).",
     "点“启用”列切换：独立 profile 直接写入自身配置；内置 profile 保存为自定义 patch；双击查看说明/发布页": "Click the Enabled column to toggle: independent profiles write directly to their own config; built-in profiles save as a custom patch; double-click a row for details/homepage",
 })
+EN_DICT.update({
+    "写入目标：": "Write target: ",
+    "直接改 Profile": "Edit Profile directly",
+    "外挂 patch": "External patch",
+    "（直接改 Profile：命令等同 dsh web，无 --patch；外挂 patch：写入 configs/ 并叠加 --patch）": "(Edit Profile directly: command equals `dsh web`, no --patch; External patch: write to configs/ and stack --patch)",
+    "点“启用”列切换；点“名称/插件 ID”列复制；双击查看说明/发布页": "Click Enabled column to toggle; click Name/ID column to copy; double-click for details/homepage",
+    "已复制：": "Copied: ",
+    "补充安装 / 脚本…": "Supplement install / script...",
+    "补充安装 / 脚本 - ": "Supplement install / script - ",
+    "插件：": "Plugin: ",
+    "安装渠道（自动获取，可手动修改）：": "Install channel (auto-detected, editable): ",
+    "npm 包名：": "npm package: ",
+    "GitHub 地址：": "GitHub URL: ",
+    "（无 GitHub 地址，可手动填写）": "(No GitHub URL detected; enter manually)",
+    "拉取版本差异": "Fetch version difference",
+    "安装 / 更新": "Install / Update",
+    "本地版本：": "Local version: ",
+    "最新版本：": "Latest version: ",
+    "版本差异：": "Version difference: ",
+    "未发现更新或已为最新": "No update found or already latest",
+    "未获取到版本信息，可手动填写后安装。": "No version info available; fill in manually then install.",
+    "请填写 npm 包名或 GitHub 地址。": "Enter an npm package name or GitHub URL.",
+    "找不到真实 dsh CLI，无法安装插件。": "Real dsh CLI not found; cannot install plugin.",
+    "插件开关已写入该 profile 自身配置，启动命令无需 --patch。": "Plugin toggles saved into this profile's own config; no --patch needed.",
+    "作者/来源": "Author/Source",
+    "作者：": "Author: ",
+    "叠加 patch 层（取消则命令不含 --patch）": "Apply patch layers (uncheck to omit --patch)",
+    "核心服务插件不能禁用（禁用会导致 Web 启动失败）：": "Core service plugin cannot be disabled (disabling breaks Web startup): ",
+    "出于保护，以下核心服务插件未禁用：": "Protected: the following core service plugins were not disabled: ",
+})
+
+# 核心服务插件：禁用会令 dsh Web 的 theme/layout/uiWorkspace 服务缺失而启动失败。
+EN_DICT.update({
+    "安装时间": "Installed",
+    "模板": "Template",
+    "保存为模板": "Save as template",
+    "套用模板": "Apply template",
+    "删除模板": "Delete template",
+    "（无模板）": "(no template)",
+    "插件开关模板": "Plugin toggle template",
+    "模板名称：": "Template name: ",
+    "模板已保存：": "Template saved: ",
+    "已套用模板：": "Applied template: ",
+    "模板已删除：": "Template deleted: ",
+    "没有可套用的模板。": "No template to apply.",
+    "没有可删除的模板。": "No template to delete.",
+    "请先在插件页选择/扫描插件。": "Select/scan plugins first.",
+    "模板保存失败：": "Failed to save template: ",
+})
+
+CORE_PLUGIN_IDS = {"ui-theme", "ui-layout", "ui-workspace", "ui-renderer",
+                   "ui-cordis", "workspace-controller", "ui-settings-general",
+                   "ui-settings", "ui-sidebar", "sidebar"}
+
+
+def is_core_plugin(pid: str) -> bool:
+    return pid in CORE_PLUGIN_IDS
+
+
 def T(text: str) -> str:
     """Translate a display string. Chinese keys are identity in zh mode."""
     if LANG == "en":
@@ -385,6 +444,7 @@ _KEY_EN = {
     "全部": "All", "仅启用": "Enabled only", "仅禁用": "Disabled only",
     "来源包": "Package", "来源": "Source", "状态": "Status", "ID": "ID",
     "自定义": "Custom", "用户 patch": "User patch", "bundle": "bundle",
+    "系统自带": "Built-in",
 }
 _KEY_EN_REV = {v: k for k, v in _KEY_EN.items()}
 
@@ -778,14 +838,15 @@ def is_independent_profile(profile_name: str) -> bool:
 
 
 def save_plugins_to_profile(profile_name: str,
-                            changes: Dict[str, Tuple[bool, str]]) -> Tuple[int, str]:
+                            changes: Dict[str, Tuple[bool, str]],
+                            allow_builtin: bool = False) -> Tuple[int, str]:
     """把插件开关增量合并进独立 profile 自身的 cordis.patch.yml。
 
     changes: {plugin_id: (enabled, package_name)}。只写状态真正变化的条目，
     并在保留原有 config/注释的前提下修改或追加 disabled 行。
     返回 (写入条数, 错误信息)；非独立 profile 直接返回 (0, 提示)。
     """
-    if not is_independent_profile(profile_name):
+    if not allow_builtin and not is_independent_profile(profile_name):
         return 0, T("仅独立 profile（非 web/desktop 等内置）支持直接写入 profile 配置。")
     if not changes:
         return 0, ""
@@ -844,6 +905,11 @@ def save_plugins_to_profile(profile_name: str,
                 lines.pop()
             lines.extend(appends)
         os.makedirs(pdir, exist_ok=True)
+        if allow_builtin and os.path.isfile(path):
+            try:
+                shutil.copyfile(path, path + ".launcher-bak")
+            except Exception:  # noqa: BLE001
+                pass
         with open(path, "w", encoding="utf-8", newline="") as fh:
             fh.write("\n".join(lines) + "\n")
         return len(changes), ""
@@ -879,6 +945,8 @@ class Preset:
     # 四层配置的起始层：bundle/profile/home/patch。patch 表示不预置快照，
     # 其余层在新建预设时抓取累积快照存到 configs/ 作为 --patch 覆盖层。
     base_layer: str = "patch"
+    # 是否把 patches 叠加为 --patch（取消后命令等同 `dsh --profile X`）
+    use_patches: bool = True
 
 
 @dataclass
@@ -898,6 +966,8 @@ class PluginInfo:
     version: str = ""              # 本地已安装版本（来自包 package.json）
     latest_version: str = ""       # dsh-market 发现缓存里的最新版本（可能为空/过期）
     display_name: str = ""         # 中文显示名（来自 locale/zh.json 的 meta.title）
+    author: str = ""               # 作者 / 来源（来自 package.json 的 author）
+    install_time: str = ""         # 安装日期（来自 dsh-market state.json installTimes）
 
 
 # ----------------------------- 通用工具 -----------------------------
@@ -1006,6 +1076,10 @@ def find_dsh() -> tuple:
             p = line.strip()
             if not p or not os.path.isfile(p):
                 continue
+            # fnm 把无扩展名的 bash shim 放在 PATH 首位；CreateProcess 无法执行
+            # 这种 #!/bin/sh 脚本（WinError 193）。同目录的 .cmd 才是可执行的。
+            if not os.path.splitext(p)[1] and os.path.isfile(p + ".cmd"):
+                p = p + ".cmd"
             if not _is_electron_shim(p):
                 return os.path.abspath(p), False
     except Exception:  # noqa: BLE001
@@ -1394,6 +1468,7 @@ def load_presets() -> List[Preset]:
             no_open=bool(item.get("no_open", False)),
             show_console=bool(item.get("show_console", False)),
             base_layer=str(item.get("base_layer", "patch") or "patch"),
+            use_patches=bool(item.get("use_patches", True)),
         ))
     return result or default_presets()
 
@@ -1410,7 +1485,8 @@ def save_presets(presets: List[Preset]) -> None:
         "presets": [
             {"name": p.name, "description": p.description, "profile": p.profile,
              "patches": p.patches, "port": p.port, "no_open": p.no_open,
-             "show_console": p.show_console, "base_layer": p.base_layer}
+             "show_console": p.show_console, "base_layer": p.base_layer,
+             "use_patches": p.use_patches}
             for p in presets
         ]
     }
@@ -1439,13 +1515,17 @@ def discover_profiles() -> List[ProfileInfo]:
     return result
 
 
-def _pkg_meta(pkg_json: str) -> Tuple[str, str, str]:
-    """从 package.json 读取 (description, homepage, version)。"""
-    desc = home = version = ""
+def _pkg_meta(pkg_json: str) -> Tuple[str, str, str, str]:
+    """从 package.json 读取 (description, homepage, version, author)。"""
+    desc = home = version = author = ""
     try:
         with open(pkg_json, "r", encoding="utf-8-sig") as fh:
             data = json.load(fh)
         version = str(data.get("version", "") or "").strip()
+        author = data.get("author", "")
+        if isinstance(author, dict):
+            author = author.get("name", "")
+        author = str(author or "").strip()
         desc = str(data.get("description", "") or "").replace("\n", " ").strip()
         home = str(data.get("homepage", "") or "")
         if not home:
@@ -1465,7 +1545,7 @@ def _pkg_meta(pkg_json: str) -> Tuple[str, str, str]:
     home = home.rstrip("/")
     if home.endswith(".git"):
         home = home[:-4]
-    return desc, home, version
+    return desc, home, version, author
 
 
 def _npm_pkg_dir(name: str, profile_name: str = "web") -> Optional[str]:
@@ -1541,6 +1621,7 @@ def _plugins_from_dump(profile_name: str, extra_patches: List[str]) -> List[Plug
     except Exception:  # noqa: BLE001
         return []
     market = _market_versions(profile_name) or _market_versions("web")
+    install_times = _install_times(profile_name)
     found: Dict[str, Dict[str, Any]] = {}
     cur: Optional[Dict[str, Any]] = None
     for line in (proc.stdout or "").splitlines():
@@ -1560,14 +1641,17 @@ def _plugins_from_dump(profile_name: str, extra_patches: List[str]) -> List[Plug
     result: List[PluginInfo] = []
     for pid, info in found.items():
         pkg = info["name"]
-        desc = home = version = ""
+        desc = home = version = author = ""
         if pkg:
             pdir = _npm_pkg_dir(pkg, profile_name) or _npm_pkg_dir(pkg, "web")
             if pdir:
-                desc, home, version = _pkg_meta(os.path.join(pdir, "package.json"))
-        result.append(PluginInfo(pid, pkg, desc, home, not info["disabled"],
-                                 "bundle", version, market.get(pkg, ""),
-                                 _pkg_display_name(pkg, profile_name)))
+                desc, home, version, author = _pkg_meta(os.path.join(pdir, "package.json"))
+        source = "系统自带" if _is_system_plugin(pkg) else "bundle"
+        item = PluginInfo(pid, pkg, desc, home, not info["disabled"],
+                          source, version, market.get(pkg, ""),
+                          _pkg_display_name(pkg, profile_name), author)
+        item.install_time = install_times.get(pkg, "")
+        result.append(item)
     return result
 
 
@@ -1601,6 +1685,7 @@ def scan_plugins(profile: ProfileInfo, extra_patches: List[str]) -> List[PluginI
     market = _market_versions(profile.name)
     if not market:
         market = _market_versions("web")
+    install_times = _install_times(profile.name)
     for bundle in profile.bundles:
         pdir = None
         for root in search_roots:
@@ -1610,7 +1695,7 @@ def scan_plugins(profile: ProfileInfo, extra_patches: List[str]) -> List[PluginI
                 break
         if not pdir:
             continue
-        desc, home, version = _pkg_meta(os.path.join(pdir, "package.json"))
+        desc, home, version, author = _pkg_meta(os.path.join(pdir, "package.json"))
         latest = market.get(bundle, "")
         disp = _pkg_display_name(bundle, profile.name)
         # 不同 bundle 的 patch 文件名不同：cordis.patch.yml / dsh.bundle.patch.yml 等
@@ -1621,13 +1706,19 @@ def scan_plugins(profile: ProfileInfo, extra_patches: List[str]) -> List[PluginI
                 entries, _ = parse_patch(patch_file)
                 ids += [e["id"] for e in entries
                         if e.get("id") and re.match(r"^[A-Za-z0-9_-]+$", e["id"])]
+        source = "系统自带" if _is_system_plugin(bundle, bundle) else "bundle"
         for pid in ids:
-            plugins.setdefault(pid, PluginInfo(pid, bundle, desc, home, True, "bundle", version, latest, disp))
+            item = PluginInfo(pid, bundle, desc, home, True, source, version, latest, disp, author)
+            item.install_time = install_times.get(bundle, "")
+            plugins.setdefault(pid, item)
 
-    # 1b) 兜底：若按 bundle 文件没扫到任何插件（新建独立 profile 常见），
-    # 以 dsh --dump-config 的实际生效配置为准补齐插件清单。
-    if not plugins:
-        plugins = {p.pid: p for p in _plugins_from_dump(profile.name, extra_patches)}
+    # 1b) 以 dsh --dump-config 为权威补齐插件清单：新装插件 / bundle patch 未
+    # 声明 id 的插件，按文件扫描会漏掉；dump 是 dsh 实际加载的完整清单。
+    for dp in _plugins_from_dump(profile.name, extra_patches):
+        if dp.pid not in plugins:
+            plugins[dp.pid] = dp
+        elif not plugins[dp.pid].install_time and dp.install_time:
+            plugins[dp.pid].install_time = dp.install_time
 
     # 2) 从 profile 用户 patch 和命令行 patch 读取 disabled 覆盖与额外 id
     patch_files = [
@@ -1643,14 +1734,15 @@ def scan_plugins(profile: ProfileInfo, extra_patches: List[str]) -> List[PluginI
                 continue
             if pid not in plugins:
                 pkg = e.get("name", "")
-                desc = home = ""
-                version = ""
+                desc = home = version = author = ""
                 if pkg:
                     pdir = _npm_pkg_dir(pkg, profile.name) or _npm_pkg_dir(pkg, "web")
                     if pdir:
-                        desc, home, version = _pkg_meta(os.path.join(pdir, "package.json"))
-                plugins[pid] = PluginInfo(pid, pkg, desc, home, True, "自定义", version,
-                                          market.get(pkg, ""), _pkg_display_name(pkg, profile.name))
+                        desc, home, version, author = _pkg_meta(os.path.join(pdir, "package.json"))
+                src = "系统自带" if _is_system_plugin(pkg) else "自定义"
+                plugins[pid] = PluginInfo(pid, pkg, desc, home, True, src, version,
+                                          market.get(pkg, ""), _pkg_display_name(pkg, profile.name), author)
+                plugins[pid].install_time = install_times.get(pkg, "")
             if e.get("disabled") is not None:
                 plugins[pid].enabled = not e["disabled"]
                 plugins[pid].source = "自定义" if pf not in patch_files[:2] else "用户 patch"
@@ -1661,6 +1753,62 @@ def scan_plugins(profile: ProfileInfo, extra_patches: List[str]) -> List[PluginI
 # ----------------------------- GUI -----------------------------
 
 # ----------------------------- 系统托盘 -----------------------------
+def _install_times(profile_name: str = "web") -> Dict[str, str]:
+    """Read dsh-market installTimes -> {package: 'YYYY-MM-DD'}. Best effort."""
+    state = os.path.join(DSH_HOME, "profiles", profile_name, ".dsh-market", "state.json")
+    if not os.path.isfile(state):
+        state = os.path.join(DSH_HOME, "profiles", "web", ".dsh-market", "state.json")
+    out: Dict[str, str] = {}
+    try:
+        with open(state, "r", encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+        times = data.get("installTimes", {}) if isinstance(data, dict) else {}
+        for pkg, info in times.items():
+            if not isinstance(info, dict):
+                continue
+            stamp = info.get("installedAt") or info.get("updatedAt") or ""
+            if stamp:
+                out[pkg] = str(stamp)[:10]
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+# 系统自带插件：官方 bundle 命名空间，或 dsh 安装自带的 bundle。
+_SYSTEM_PKG_PREFIXES = ("@deepseek-ai/",)
+
+
+def _is_system_plugin(package: str, bundle: str = "") -> bool:
+    pkg = package or bundle or ""
+    return any(pkg.startswith(pre) for pre in _SYSTEM_PKG_PREFIXES)
+
+
+def _strip_iccp_png(src: str, dst: str) -> bool:
+    """Strip iCCP chunk from a PNG to silence libpng 'incorrect sRGB' warning."""
+    try:
+        with open(src, "rb") as fh:
+            data = fh.read()
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return False
+        out = bytearray(data[:8])
+        i = 8
+        while i + 12 <= len(data):
+            length = int.from_bytes(data[i:i + 4], "big")
+            ctype = data[i + 4:i + 8]
+            end = i + 12 + length
+            if end > len(data):
+                break
+            if ctype != b"iCCP":
+                out += data[i:end]
+            i = end
+        out += b"\x00\x00\x00\x00IEND\xaeB`\x82"
+        with open(dst, "wb") as fh:
+            fh.write(bytes(out))
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _make_ico_from_png(png_path: str, ico_path: str) -> bool:
     """把 PNG 包装成 Vista+ 可用的 ICO（纯标准库，无第三方依赖）。"""
     try:
@@ -1806,8 +1954,14 @@ class LauncherApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title(APP_TITLE)
-        self.geometry("1180x820")
-        self.minsize(900, 640)
+        self.minsize(880, 560)
+        # 按屏幕自适应：避免默认窗口过高导致底部“启动”按钮被挤出可视区。
+        try:
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            w, h = min(1180, sw - 80), min(760, sh - 120)
+            self.geometry("%dx%d+%d+%d" % (w, h, (sw - w) // 2, max(0, (sh - h) // 2 - 20)))
+        except Exception:  # noqa: BLE001
+            self.geometry("1180x760")
 
         self.presets = load_presets()
         self.profiles = discover_profiles()
@@ -1817,10 +1971,19 @@ class LauncherApp(tk.Tk):
         self._real_indices: List[int] = list(range(len(self.presets)))
         self._meta_override = self._load_meta_override()  # pid -> {description, homepage}
         # 窗口左上角图标：由太阳logo.png 生成 ICO（纯标准库，运行时生成）
+        # 原 PNG 含 iCCP chunk，tk.PhotoImage 会打印 libpng sRGB 警告；
+        # 先剥离 iCCP 生成干净 PNG 供界面与 ICO 使用（临时文件，不污染仓库）。
         png_path = os.path.join(HERE, "太阳logo.png")
+        try:
+            import tempfile
+            self._logo_clean = os.path.join(tempfile.gettempdir(), "dsh_launcher_logo_clean.png")
+            if not _strip_iccp_png(png_path, self._logo_clean):
+                self._logo_clean = png_path
+        except Exception:  # noqa: BLE001
+            self._logo_clean = png_path
         ico_path = os.path.join(HERE, "太阳logo.ico")
         if os.path.isfile(png_path):
-            _make_ico_from_png(png_path, ico_path)
+            _make_ico_from_png(self._logo_clean, ico_path)
         self._ico_path = ico_path if os.path.isfile(ico_path) else ""
         if self._ico_path:
             try:
@@ -1909,7 +2072,7 @@ class LauncherApp(tk.Tk):
 
         header = ttk.Frame(main)
         header.pack(fill=tk.X, pady=(0, 10))
-        png_path = os.path.join(HERE, "太阳logo.png")
+        png_path = getattr(self, "_logo_clean", os.path.join(HERE, "太阳logo.png"))
         if os.path.isfile(png_path):
             try:
                 self.logo_img = tk.PhotoImage(file=png_path).subsample(4, 4)
@@ -1941,6 +2104,7 @@ class LauncherApp(tk.Tk):
         lf = ttk.Frame(left)
         lf.pack(fill=tk.BOTH, expand=True)
         self.preset_listbox = tk.Listbox(lf, font=("Microsoft YaHei UI", 10), activestyle="none",
+                                         exportselection=False,
                                          selectbackground="#2b6cb0", selectforeground="white")
         self.preset_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         sb = ttk.Scrollbar(lf, orient=tk.VERTICAL, command=self.preset_listbox.yview)
@@ -2108,8 +2272,15 @@ class LauncherApp(tk.Tk):
                         variable=self.close_to_tray_var,
                         command=self._on_close_action_change).pack(side=tk.LEFT)
 
+        patch_toggle = ttk.Frame(cfg)
+        patch_toggle.pack(fill=tk.X, pady=(4, 2))
+        self.use_patches_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(patch_toggle, text=T("叠加 patch 层（取消则命令不含 --patch）"),
+                        variable=self.use_patches_var,
+                        command=self._on_use_patches_change).pack(side=tk.LEFT)
+
         ttk.Label(cfg, text=T("叠加的 patch 层（按顺序，后者覆盖前者）：")).pack(anchor=tk.W, pady=(4, 4))
-        self.patch_list = tk.Listbox(cfg, font=("Consolas", 9), height=4)
+        self.patch_list = tk.Listbox(cfg, font=("Consolas", 9), height=4, exportselection=False)
         self.patch_list.pack(fill=tk.X)
         pb = ttk.Frame(cfg)
         pb.pack(fill=tk.X, pady=(4, 8))
@@ -2335,7 +2506,7 @@ class LauncherApp(tk.Tk):
         # 第二行：提示 + 快捷筛选按钮 + 计数
         hint = ttk.Frame(parent)
         hint.pack(fill=tk.X, pady=(0, 8))
-        ttk.Label(hint, text=T("点“启用”列切换：独立 profile 直接写入自身配置；内置 profile 保存为自定义 patch；双击查看说明/发布页"),
+        ttk.Label(hint, text=T("点“启用”列切换；点“名称/插件 ID”列复制；双击查看说明/发布页"),
                   style="Sub.TLabel").pack(side=tk.LEFT)
         # 批量操作：只作用于当前筛选/排序后“显示出来”的插件，隐藏的不受影响
         batch = ttk.Frame(parent)
@@ -2355,7 +2526,7 @@ class LauncherApp(tk.Tk):
         panes.add(tree_frame, weight=3)
         tree_wrap = ttk.Frame(tree_frame)
         tree_wrap.pack(fill=tk.BOTH, expand=True)
-        columns = ("enabled", "name", "id", "package", "source", "version", "update")
+        columns = ("enabled", "name", "id", "package", "source", "version", "update", "author", "install")
         self.plugin_tree = ttk.Treeview(tree_wrap, columns=columns, show="headings", selectmode="browse")
         self.plugin_tree.heading("enabled", text=T("启用"), command=lambda: self._sort_by_column("enabled"))
         self.plugin_tree.heading("name", text=T("名称"), command=lambda: self._sort_by_column("name"))
@@ -2364,6 +2535,8 @@ class LauncherApp(tk.Tk):
         self.plugin_tree.heading("source", text=disp_key("来源"), command=lambda: self._sort_by_column("source"))
         self.plugin_tree.heading("version", text=T("版本"), command=lambda: self._sort_by_column("version"))
         self.plugin_tree.heading("update", text=T("可更新"), command=lambda: self._sort_by_column("update"))
+        self.plugin_tree.heading("author", text=T("作者/来源"), command=lambda: self._sort_by_column("author"))
+        self.plugin_tree.heading("install", text=T("安装时间"), command=lambda: self._sort_by_column("install"))
         self.plugin_tree.column("enabled", width=50, anchor=tk.CENTER)
         self.plugin_tree.column("name", width=150, anchor=tk.W)
         self.plugin_tree.column("id", width=150, anchor=tk.W)
@@ -2371,6 +2544,8 @@ class LauncherApp(tk.Tk):
         self.plugin_tree.column("source", width=80, anchor=tk.W)
         self.plugin_tree.column("version", width=80, anchor=tk.W)
         self.plugin_tree.column("update", width=90, anchor=tk.W)
+        self.plugin_tree.column("author", width=100, anchor=tk.W)
+        self.plugin_tree.column("install", width=90, anchor=tk.W)
         tsb = ttk.Scrollbar(tree_wrap, orient=tk.VERTICAL, command=self.plugin_tree.yview)
         tsb.pack(side=tk.RIGHT, fill=tk.Y)
         self.plugin_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -2383,13 +2558,13 @@ class LauncherApp(tk.Tk):
         panes.add(info, weight=2)
         self.plugin_title = tk.StringVar(value=T("未选择插件"))
         ttk.Label(info, textvariable=self.plugin_title, font=("Microsoft YaHei UI", 11, "bold"),
-                  wraplength=300, justify=tk.LEFT).pack(anchor=tk.W)
+                  wraplength=260, justify=tk.LEFT).pack(anchor=tk.W)
         self.plugin_desc = tk.StringVar(value="")
-        ttk.Label(info, textvariable=self.plugin_desc, wraplength=300, justify=tk.LEFT,
+        ttk.Label(info, textvariable=self.plugin_desc, wraplength=260, justify=tk.LEFT,
                   foreground="#444").pack(anchor=tk.W, pady=(8, 0))
         self.home_link_var = tk.StringVar(value="")
         self.home_link = ttk.Label(info, textvariable=self.home_link_var, foreground="#0563c1",
-                                   cursor="hand2", wraplength=300)
+                                   cursor="hand2", wraplength=260)
         self.home_link.pack(anchor=tk.W, pady=(12, 0))
         self.home_link.bind("<Button-1>", lambda _e: self._open_homepage())
         ttk.Label(info, text=T("（点击链接打开发布页 / README）"), style="Sub.TLabel").pack(anchor=tk.W, pady=(2, 0))
@@ -2399,9 +2574,35 @@ class LauncherApp(tk.Tk):
         ttk.Button(edit_frame, text=T("恢复自动获取"), command=self._reset_meta).pack(side=tk.LEFT, padx=(4, 0))
         self.update_btn = ttk.Button(edit_frame, text=T("更新选中插件"), command=self._update_selected_plugin)
         self.update_btn.pack(side=tk.LEFT, padx=(4, 0))
+        ttk.Button(edit_frame, text=T("补充安装 / 脚本…"), command=self._install_plugin_dialog).pack(side=tk.LEFT, padx=(4, 0))
+
+        target_row = ttk.Frame(parent)
+        target_row.pack(fill=tk.X, pady=(10, 0))
+        ttk.Label(target_row, text=T("写入目标："), style="Sub.TLabel").pack(side=tk.LEFT)
+        saved_target = (load_settings().get("plugin_write_target") or "直接改 Profile")
+        self.write_target_var = tk.StringVar(value=saved_target)
+        ttk.Combobox(target_row, textvariable=self.write_target_var,
+                     values=["直接改 Profile", "外挂 patch"], state="readonly",
+                     width=18).pack(side=tk.LEFT, padx=(4, 8))
+        ttk.Label(target_row,
+                  text=T("（直接改 Profile：命令等同 dsh web，无 --patch；外挂 patch：写入 configs/ 并叠加 --patch）"),
+                  style="Sub.TLabel").pack(side=tk.LEFT)
+        self.write_target_var.trace_add("write", lambda *_: self._on_write_target_change())
+
+        tmpl_row = ttk.Frame(parent)
+        tmpl_row.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(tmpl_row, text=T("插件开关模板") + "：", style="Sub.TLabel").pack(side=tk.LEFT)
+        self.tmpl_var = tk.StringVar(value=T("（无模板）"))
+        self.tmpl_combo = ttk.Combobox(tmpl_row, textvariable=self.tmpl_var,
+                                       values=[T("（无模板）")], state="readonly", width=20)
+        self.tmpl_combo.pack(side=tk.LEFT, padx=(4, 6))
+        ttk.Button(tmpl_row, text=T("保存为模板"), command=self._save_template).pack(side=tk.LEFT)
+        ttk.Button(tmpl_row, text=T("套用模板"), command=self._apply_template).pack(side=tk.LEFT, padx=(4, 0))
+        ttk.Button(tmpl_row, text=T("删除模板"), command=self._delete_template).pack(side=tk.LEFT, padx=(4, 0))
+        self._refresh_template_combo()
 
         save_bar = ttk.Frame(parent)
-        save_bar.pack(fill=tk.X, pady=(10, 0))
+        save_bar.pack(fill=tk.X, pady=(4, 0))
         ttk.Label(save_bar, text=T("配置名："), style="Sub.TLabel").pack(side=tk.LEFT)
         self.config_name_var = tk.StringVar(value="我的配置")
         ttk.Entry(save_bar, textvariable=self.config_name_var, width=20).pack(side=tk.LEFT, padx=(4, 8))
@@ -2447,6 +2648,8 @@ class LauncherApp(tk.Tk):
         self.port_var.set(preset.port)
         self.no_open_var.set(preset.no_open)
         self.show_console_var.set(preset.show_console)
+        if hasattr(self, "use_patches_var"):
+            self.use_patches_var.set(getattr(preset, "use_patches", True))
         self.patch_list.delete(0, tk.END)
         for raw in preset.patches:
             path = resolve_patch(raw)
@@ -2468,9 +2671,20 @@ class LauncherApp(tk.Tk):
         messagebox.showinfo(APP_TITLE, f"{T('已刷新，发现 ')}{len(self.profiles)}{T(' 个 profile。')}")
         self._on_select()
 
+    def _on_use_patches_change(self) -> None:
+        preset = self._current_preset()
+        if preset and hasattr(self, "use_patches_var"):
+            preset.use_patches = bool(self.use_patches_var.get())
+            save_presets(self.presets)
+        self._refresh_cmd()
+
     def _current_patch_refs(self) -> List[str]:
         preset = self._current_preset()
-        return list(preset.patches) if preset else []
+        if not preset:
+            return []
+        if hasattr(self, "use_patches_var") and not self.use_patches_var.get():
+            return []
+        return list(preset.patches)
 
     def _current_port(self) -> str:
         raw = self.port_var.get().strip() if hasattr(self, "port_var") else ""
@@ -2641,15 +2855,22 @@ class LauncherApp(tk.Tk):
         if not rows:
             messagebox.showinfo(APP_TITLE, T("当前筛选条件下没有显示的插件，无可操作项。"))
             return
+        protected: List[str] = []
         for p in rows:
+            if not enabled and is_core_plugin(p.pid):
+                protected.append(p.pid)
+                continue
             p.enabled = enabled
             if self.plugin_tree.exists(p.pid):
                 self.plugin_tree.set(p.pid, "enabled", "✓" if enabled else "✗")
         self._persist_toggles_auto()
         self._populate_plugin_tree()
         verb = T("启用") if enabled else T("禁用")
-        messagebox.showinfo(APP_TITLE, f"{T('已将当前显示的 ')}{len(rows)}{T(' 个插件全部设为')}{verb}。\n\n"
-                                        + T("隐藏的插件未改动；改动已自动保存。"))
+        msg = f"{T('已将当前显示的 ')}{len(rows) - len(protected)}{T(' 个插件全部设为')}{verb}。\n\n"
+        if protected:
+            msg += f"{T('出于保护，以下核心服务插件未禁用：')}{', '.join(protected)}\n\n"
+        msg += T("隐藏的插件未改动；改动已自动保存。")
+        messagebox.showinfo(APP_TITLE, msg)
 
     def _populate_plugin_tree(self) -> None:
         """按搜索关键字 / 来源 / 状态过滤并排序后重建列表。"""
@@ -2671,6 +2892,10 @@ class LauncherApp(tk.Tk):
             rows.sort(key=lambda p: (_version_tuple(p.version), p.pid.lower()), reverse=reverse)
         elif key == "update":
             rows.sort(key=lambda p: (bool(_update_label(p)), p.pid.lower()), reverse=reverse)
+        elif key == "author":
+            rows.sort(key=lambda p: ((p.author or "").lower(), p.pid.lower()), reverse=reverse)
+        elif key == "install":
+            rows.sort(key=lambda p: (p.install_time or "9999", p.pid.lower()), reverse=reverse)
         else:  # id
             key = "id"
             rows.sort(key=lambda p: p.pid.lower(), reverse=reverse)
@@ -2681,7 +2906,8 @@ class LauncherApp(tk.Tk):
             self.plugin_tree.insert("", tk.END, iid=p.pid,
                                     values=("✓" if p.enabled else "✗", p.display_name or "—",
                                             p.pid, p.package or "—",
-                                            p.source, p.version or "—", _update_label(p)))
+                                            p.source, p.version or "—", _update_label(p),
+                                            p.author or "—", p.install_time or "—"))
         shown = len(rows)
         total = len(getattr(self, "_plugin_cache", {}))
         title = f"{T('显示 ')}{shown} / {total}{T(' 个插件/功能')}"
@@ -2698,7 +2924,7 @@ class LauncherApp(tk.Tk):
 
     def _sort_by_column(self, col: str) -> None:
         mapping = {"enabled": "enabled", "name": "name", "id": "id", "package": "package", "source": "source",
-                   "version": "version", "update": "update"}
+                   "version": "version", "update": "update", "author": "author", "install": "install"}
         key = mapping.get(col, "id")
         if getattr(self, "_sort_key", "") == key:
             self._sort_reverse = not getattr(self, "_sort_reverse", False)
@@ -2706,8 +2932,8 @@ class LauncherApp(tk.Tk):
             self._sort_reverse = False
         self._sort_key = key
         display = {"enabled": "状态", "id": "ID", "package": "来源包", "source": "来源",
-                   "version": "版本", "update": "可更新"}.get(key, "ID")
-        if key in ("version", "update"):
+                   "version": "版本", "update": "可更新", "author": "作者/来源"}.get(key, "ID")
+        if key in ("version", "update", "author", "install"):
             # 排序下拉不含新键，直接排列表即可，不强行设置 sort_var
             self._populate_plugin_tree()
             return
@@ -2738,7 +2964,14 @@ class LauncherApp(tk.Tk):
         if region != "cell":
             return
         col = self.plugin_tree.identify_column(event.x)
-        if col != "#1":  # 只有“启用”列可点
+        iid = self.plugin_tree.identify_row(event.y)
+        if col in ("#2", "#3") and iid:  # 名称 / 插件 ID 列：点击复制
+            plugin = getattr(self, "_plugin_cache", {}).get(iid)
+            if plugin:
+                text = (plugin.display_name or plugin.pid) if col == "#2" else plugin.pid
+                self._flash_copy(text)
+            return
+        if col != "#1":  # 只有“启用”列可切换
             return
         iid = self.plugin_tree.identify_row(event.y)
         if not iid:
@@ -2746,10 +2979,104 @@ class LauncherApp(tk.Tk):
         plugin = getattr(self, "_plugin_cache", {}).get(iid)
         if not plugin:
             return
+        if plugin.enabled and is_core_plugin(iid):
+            messagebox.showwarning(APP_TITLE, f"{T('核心服务插件不能禁用（禁用会导致 Web 启动失败）：')}{iid}")
+            return
         plugin.enabled = not plugin.enabled
         self.plugin_tree.set(iid, "enabled", "✓" if plugin.enabled else "✗")
         self._persist_toggles_auto()
         self._on_plugin_select()
+
+    def _flash_copy(self, text: str) -> None:
+        """点插件名/ID 复制，并短暂浮出提示，不打断操作。"""
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except Exception:  # noqa: BLE001
+            return
+        try:
+            tip = tk.Toplevel(self)
+            tip.overrideredirect(True)
+            ttk.Label(tip, text=f"{T('已复制：')}{text}", background="#ffffe0").pack(padx=6, pady=3)
+            tip.geometry(f"+{self.winfo_pointerx() + 14}+{self.winfo_pointery() + 14}")
+            tip.after(900, tip.destroy)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _on_write_target_change(self) -> None:
+        s = load_settings()
+        s["plugin_write_target"] = self.write_target_var.get()
+        save_settings(s)
+
+    def _install_plugin_dialog(self) -> None:
+        """补充安装/脚本：自动预填 npm 包与 GitHub 地址，可手动补全；拉取版本差异由用户决定是否更新。"""
+        sel = self.plugin_tree.selection()
+        if not sel:
+            messagebox.showinfo(APP_TITLE, T("请先选择一个插件。"), parent=self)
+            return
+        plugin = getattr(self, "_plugin_cache", {}).get(sel[0])
+        if not plugin:
+            return
+        preset = self._current_preset()
+        profile = preset.profile if preset else (self.profile_combo.get() or "web")
+        dsh_exe, _ = find_dsh()
+        if not dsh_exe:
+            messagebox.showerror(APP_TITLE, T("找不到真实 dsh CLI，无法安装插件。"), parent=self)
+            return
+        dlg = tk.Toplevel(self)
+        dlg.title(f"{T('补充安装 / 脚本 - ')}{plugin.pid}")
+        dlg.geometry("620x460")
+        dlg.transient(self)
+        dlg.grab_set()
+        ttk.Label(dlg, text=f"{T('插件：')}{plugin.display_name or plugin.pid}",
+                  font=("Microsoft YaHei UI", 11, "bold")).pack(anchor=tk.W, padx=14, pady=(14, 6))
+        ttk.Label(dlg, text=T("安装渠道（自动获取，可手动修改）："), style="Sub.TLabel").pack(anchor=tk.W, padx=14)
+        ttk.Label(dlg, text=T("npm 包名：")).pack(anchor=tk.W, padx=14, pady=(10, 2))
+        npm_var = tk.StringVar(value=plugin.package or "")
+        ttk.Entry(dlg, textvariable=npm_var, width=72).pack(fill=tk.X, padx=14)
+        ttk.Label(dlg, text=T("GitHub 地址：")).pack(anchor=tk.W, padx=14, pady=(10, 2))
+        home = plugin.homepage or ""
+        gh_default = home if "github.com" in home else ""
+        gh_var = tk.StringVar(value=gh_default)
+        ttk.Entry(dlg, textvariable=gh_var, width=72).pack(fill=tk.X, padx=14)
+        if not gh_default:
+            ttk.Label(dlg, text=T("（无 GitHub 地址，可手动填写）"), style="Sub.TLabel").pack(anchor=tk.W, padx=14, pady=(2, 0))
+        ver_var = tk.StringVar(value="")
+        ttk.Label(dlg, textvariable=ver_var, wraplength=560, justify=tk.LEFT,
+                  foreground="#444").pack(anchor=tk.W, padx=14, pady=(12, 0))
+
+        def fetch() -> None:
+            pkg = npm_var.get().strip()
+            market = _market_versions(profile) or _market_versions("web")
+            latest = market.get(pkg, "") or (plugin.latest_version if pkg == plugin.package else "")
+            local = plugin.version if pkg == plugin.package else ""
+            if latest or local:
+                if latest and local and _version_tuple(latest) > _version_tuple(local):
+                    diff = f"{local} -> {latest}"
+                else:
+                    diff = T("未发现更新或已为最新")
+                ver_var.set(f"{T('本地版本：')}{local or '—'}    {T('最新版本：')}{latest or '—'}\n{T('版本差异：')}{diff}")
+            else:
+                ver_var.set(T("未获取到版本信息，可手动填写后安装。"))
+
+        def run() -> None:
+            spec = gh_var.get().strip() or npm_var.get().strip()
+            if not spec:
+                messagebox.showinfo(APP_TITLE, T("请填写 npm 包名或 GitHub 地址。"), parent=self)
+                return
+            spec = re.sub(r"\.git$", "", spec)
+            cmd = f'& "{dsh_exe}" plugin --profile "{profile}" add "{spec}"'
+            if not messagebox.askyesno(APP_TITLE, T("更新命令将在新窗口执行：\n") + cmd + "\n\n" + T("继续？"), parent=self):
+                return
+            subprocess.Popen(["powershell", "-NoProfile", "-NoExit", "-Command", cmd],
+                             cwd=HERE, creationflags=subprocess.CREATE_NEW_CONSOLE)
+            dlg.destroy()
+
+        bar = ttk.Frame(dlg)
+        bar.pack(fill=tk.X, padx=14, pady=(18, 14))
+        ttk.Button(bar, text=T("拉取版本差异"), command=fetch).pack(side=tk.LEFT)
+        ttk.Button(bar, text=T("安装 / 更新"), command=run).pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Button(bar, text=T("取消"), command=dlg.destroy).pack(side=tk.RIGHT)
 
     def _on_plugin_select(self) -> None:
         sel = self.plugin_tree.selection()
@@ -2767,6 +3094,8 @@ class LauncherApp(tk.Tk):
         extra.append(f"{T('当前：')}{T('启用') if plugin.enabled else T('禁用')}")
         if plugin.version:
             extra.append(f"{T('版本：')}{plugin.version}")
+        if plugin.author:
+            extra.append(f"{T('作者：')}{plugin.author}")
         upl = _update_label(plugin)
         if upl:
             extra.append(f"{T('可更新：')}{upl}")
@@ -2848,10 +3177,10 @@ class LauncherApp(tk.Tk):
             profile_name = self.profile_combo.get() if hasattr(self, "profile_combo") else ""
         return is_independent_profile(profile_name)
 
-    def _persist_plugin_toggles(self, show_message: bool = False) -> bool:
-        """独立 profile：把变化的插件开关直接写进该 profile 自身配置。"""
+    def _persist_plugin_toggles(self, show_message: bool = False, allow_builtin: bool = False) -> bool:
+        """把变化的插件开关直接写进该 profile 自身配置（allow_builtin 时也允许内置 profile）。"""
         profile = self.profile_combo.get() if hasattr(self, "profile_combo") else ""
-        if not self._is_independent_profile(profile):
+        if not profile or (not allow_builtin and not self._is_independent_profile(profile)):
             return False
         cache = getattr(self, "_plugin_cache", {})
         baseline = getattr(self, "_plugin_baseline", {})
@@ -2862,7 +3191,7 @@ class LauncherApp(tk.Tk):
             if show_message:
                 messagebox.showinfo(APP_TITLE, T("独立 Profile 未更改任何插件开关。"))
             return True
-        count, err = save_plugins_to_profile(profile, changes)
+        count, err = save_plugins_to_profile(profile, changes, allow_builtin=allow_builtin)
         if err:
             messagebox.showerror(APP_TITLE, f"{T('写入 profile 配置失败：\n')}{err}")
             return False
@@ -2870,7 +3199,7 @@ class LauncherApp(tk.Tk):
         if show_message:
             messagebox.showinfo(
                 APP_TITLE,
-                f"{T('独立 Profile 的插件开关已写入该 profile 自身配置，启动命令无需 --patch。')}\n\n"
+                f"{T('插件开关已写入该 profile 自身配置，启动命令无需 --patch。')}\n\n"
                 + f"{T('已写入 ')}{count}{T(' 项。')}")
         return True
 
@@ -2913,7 +3242,12 @@ class LauncherApp(tk.Tk):
         return True
 
     def _persist_toggles_auto(self) -> None:
-        """点击“启用/禁用”后自动持久化：独立 profile 写自身配置，内置 profile 写 patch 挂当前预设。"""
+        """点击“启用/禁用”后按“写入目标”自动持久化。"""
+        target = getattr(self, "write_target_var", None)
+        mode = target.get() if target else ""
+        if "patch" not in mode:  # 默认：直接改 profile（含内置 web）
+            self._persist_plugin_toggles(allow_builtin=True)
+            return
         profile = self.profile_combo.get() if hasattr(self, "profile_combo") else ""
         if self._is_independent_profile(profile):
             self._persist_plugin_toggles()
@@ -2925,11 +3259,87 @@ class LauncherApp(tk.Tk):
         base = re.sub(r"[^\w\u4e00-\u9fff-]+", "_", preset.name).strip("_") or "config"
         self._write_preset_plugin_patch(base + "_插件配置", show_message=False)
 
+    # ---- 插件开关模板 ----
+    def _templates(self) -> Dict[str, Any]:
+        s = load_settings()
+        t = s.get("plugin_templates", {})
+        return t if isinstance(t, dict) else {}
+
+    def _refresh_template_combo(self) -> None:
+        if not hasattr(self, "tmpl_combo"):
+            return
+        names = sorted(self._templates().keys())
+        self.tmpl_combo.configure(values=names or [T("（无模板）")])
+        if names:
+            if self.tmpl_var.get() not in names:
+                self.tmpl_var.set(names[0])
+        else:
+            self.tmpl_var.set(T("（无模板）"))
+
+    def _save_template(self) -> None:
+        if not getattr(self, "_plugin_cache", None):
+            messagebox.showinfo(APP_TITLE, T("请先在插件页选择/扫描插件。"))
+            return
+        name = simpledialog.askstring(APP_TITLE, T("模板名称："), parent=self)
+        if not name or not name.strip():
+            return
+        name = name.strip()
+        toggles = {pid: p.enabled for pid, p in self._plugin_cache.items()}
+        try:
+            s = load_settings()
+            t = s.get("plugin_templates", {})
+            if not isinstance(t, dict):
+                t = {}
+            t[name] = {"profile": self.profile_combo.get() or "web", "toggles": toggles}
+            s["plugin_templates"] = t
+            save_settings(s)
+            self._refresh_template_combo()
+            self.tmpl_var.set(name)
+            messagebox.showinfo(APP_TITLE, f"{T('模板已保存：')}{name}")
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(APP_TITLE, f"{T('模板保存失败：')}{exc}")
+
+    def _apply_template(self) -> None:
+        name = self.tmpl_var.get() if hasattr(self, "tmpl_var") else ""
+        t = self._templates()
+        if not name or name not in t:
+            messagebox.showinfo(APP_TITLE, T("没有可套用的模板。"))
+            return
+        toggles = t[name].get("toggles", {}) if isinstance(t[name], dict) else {}
+        changed = 0
+        for pid, p in getattr(self, "_plugin_cache", {}).items():
+            if pid in toggles and not is_core_plugin(pid):
+                p.enabled = bool(toggles[pid])
+                changed += 1
+        self._persist_toggles_auto()
+        self._populate_plugin_tree()
+        messagebox.showinfo(APP_TITLE, f"{T('已套用模板：')}{name}（{changed}）")
+
+    def _delete_template(self) -> None:
+        name = self.tmpl_var.get() if hasattr(self, "tmpl_var") else ""
+        t = self._templates()
+        if not name or name not in t:
+            messagebox.showinfo(APP_TITLE, T("没有可删除的模板。"))
+            return
+        try:
+            s = load_settings()
+            s["plugin_templates"].pop(name, None)
+            save_settings(s)
+            self._refresh_template_combo()
+            messagebox.showinfo(APP_TITLE, f"{T('模板已删除：')}{name}")
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(APP_TITLE, f"{T('模板保存失败：')}{exc}")
+
     def _save_plugin_config(self) -> None:
-        """手动保存（保留按钮作为显式命名入口）：独立 profile 写自身配置；内置 profile 写 patch。"""
+        """手动保存（保留按钮作为显式命名入口）：按“写入目标”决定写 profile 还是 patch。"""
         preset = self._current_preset()
         cache = getattr(self, "_plugin_cache", {})
         if not preset or not cache:
+            return
+        target = getattr(self, "write_target_var", None)
+        mode = target.get() if target else ""
+        if "patch" not in mode:
+            self._persist_plugin_toggles(show_message=True, allow_builtin=True)
             return
         if self._is_independent_profile(self.profile_combo.get() or preset.profile):
             self._persist_plugin_toggles(show_message=True)
@@ -2950,7 +3360,7 @@ class LauncherApp(tk.Tk):
                 copy_port = ""  # 固定端口副本默认留空，提示用户重新指定
             self._preset_dialog(T("复制预设"), Preset(src.name + T(" - 副本"), src.description, src.profile,
                                                    list(src.patches), copy_port, src.no_open, src.show_console,
-                                                   src.base_layer), allow_new_profile=False)
+                                                   src.base_layer, src.use_patches), allow_new_profile=False)
 
     @staticmethod
     def _preset_config_files(preset: "Preset") -> List[str]:
@@ -3510,13 +3920,26 @@ class LauncherApp(tk.Tk):
                 inner = ("Set-Location " + ps_quote(LAUNCH_CWD) + "; "
                          "$host.UI.RawUI.WindowTitle = " + ps_quote("DSH Web - " + profile) + "; "
                          "& " + ps_quote(cmd[0]) + " " + " ".join(ps_quote(a) for a in cmd[1:]))
-                subprocess.Popen(["powershell", "-NoProfile", "-NoExit", "-Command", inner],
-                                 cwd=LAUNCH_CWD, creationflags=subprocess.CREATE_NEW_CONSOLE)
+                det = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
+                if hasattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB"):
+                    det |= subprocess.CREATE_BREAKAWAY_FROM_JOB
+                try:
+                    subprocess.Popen(["powershell", "-NoProfile", "-NoExit", "-Command", inner],
+                                     cwd=LAUNCH_CWD, creationflags=det)
+                except OSError:
+                    subprocess.Popen(["powershell", "-NoProfile", "-NoExit", "-Command", inner],
+                                     cwd=LAUNCH_CWD, creationflags=subprocess.CREATE_NEW_CONSOLE)
             else:
                 # 关键修复：给 dsh 一个独立控制台。GUI 继承父句柄时没有控制台，
                 # .CMD 子进程会静默失败（表现就是“点了启动没反应”）。
-                flags = subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0
-                subprocess.Popen(cmd, cwd=LAUNCH_CWD, creationflags=flags)
+                flags = (subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP) if sys.platform == "win32" else 0
+                if flags and hasattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB"):
+                    flags |= subprocess.CREATE_BREAKAWAY_FROM_JOB
+                try:
+                    subprocess.Popen(cmd, cwd=LAUNCH_CWD, creationflags=flags)
+                except OSError:
+                    subprocess.Popen(cmd, cwd=LAUNCH_CWD,
+                                     creationflags=subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0)
             log = os.path.join(HERE, "launch_history.log")
             with open(log, "a", encoding="utf-8") as fh:
                 mode = T("PowerShell窗口") if show_console else T("独立控制台")

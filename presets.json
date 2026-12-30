@@ -6,8 +6,10 @@
       "profile": "web",
       "patches": [],
       "port": "",
-      "no_open": false,
-      "show_console": true
+      "no_open": true,
+      "show_console": false,
+      "base_layer": "patch",
+      "use_patches": false
     },
     {
       "name": "救援 profile",
@@ -16,7 +18,9 @@
       "patches": [],
       "port": "",
       "no_open": false,
-      "show_console": false
+      "show_console": false,
+      "base_layer": "patch",
+      "use_patches": true
     },
     {
       "name": "talk",
@@ -27,7 +31,20 @@
       ],
       "port": "3090",
       "no_open": false,
-      "show_console": false
+      "show_console": false,
+      "base_layer": "patch",
+      "use_patches": true
+    },
+    {
+      "name": "新预设",
+      "description": "",
+      "profile": "aaaa",
+      "patches": [],
+      "port": "8899",
+      "no_open": false,
+      "show_console": false,
+      "base_layer": "patch",
+      "use_patches": true
     }
   ]
 }

@@ -1,0 +1,23 @@
+DSH Web 配置启动器（便携版 · 内置 Python）
+========================================
+
+一、运行
+双击「启动DSH配置启动器-版本检查版.bat」即可启动，无需在电脑上安装 Python。
+内置运行环境在 python\ 目录（Python 3.12 + tkinter），请勿删除或改名。
+
+二、修改功能
+主程序：dsh_web_launcher_versioncheck.py（UTF-8 编码）
+辅助脚本：dsh_web_launcher.py、dsh_service.py
+改完直接重新双击 bat 生效；可用 python\python.exe -m py_compile 主程序.py 检查语法。
+
+三、配置与数据
+presets.json          预设配置
+settings.json         窗口/启动设置
+launcher_theme.json   当前配色主题（顶部下拉框可切换 15 套）
+configs\              自定义 patch 配置目录
+patches\              示例 patch
+launcher-run.log      运行输出日志（自动生成）
+
+四、说明
+- 同一目录整体复制到另一台 Windows 电脑也能直接运行。
+- 更新 DSH / 插件仍使用本机安装的 dsh CLI，本便携 Python 只负责启动器界面。

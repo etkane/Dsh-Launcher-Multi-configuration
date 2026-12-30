@@ -80,6 +80,167 @@ def _clean_text(text: str, max_len: int = 1500) -> str:
 
 # ----------------------------- 多语言 (i18n) -----------------------------
 LANG = "zh"  # "zh" 中文 / "en" English; loaded from settings.json below
+
+# ----------------------------- 潘通 (Pantone TCX) 配色方案 -----------------------------
+# 每套以 Pantone 年度色 / 经典色为基调，只改颜色，不改尺寸/字号/间距
+
+
+def _blend(c1: str, c2: str, ratio: float) -> str:
+    """把 c1 向 c2 混合 ratio，用于提升对比度而不引入新色系。"""
+    def rgb(c: str) -> Tuple[int, int, int]:
+        c = c.lstrip("#")
+        return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
+    a, b = rgb(c1), rgb(c2)
+    return "#%02x%02x%02x" % tuple(round(a[i] * (1 - ratio) + b[i] * ratio) for i in range(3))
+
+
+def _make_theme(bg: str, card: str, elev: str, border: str, text: str, muted: str,
+                accent: str, tab_sel_bg: str, tab_sel_fg: str, sel_bg: str,
+                sel_fg: str, ok: str, warn: str, err: str, run_bg: str,
+                run_fg: str, tip_bg: str, dark_ui: bool = False) -> Dict[str, str]:
+    """由主色派生完整配色键：提升文字/边框/滚动条对比度，并让按钮清晰可辨。"""
+    btn_fg = "#141820" if dark_ui else "#ffffff"
+    muted = _blend(muted, text, 0.28)
+    border = _blend(border, text, 0.18)
+    border_dark = _blend(border, text, 0.35)
+    btn_bg = _blend(elev, text, 0.06 if dark_ui else 0.03)
+    entry_bg = _blend(card, text, 0.05 if dark_ui else 0.01)
+    accent_dark = _blend(accent, text if dark_ui else "#000000", 0.20)
+    return dict(
+        BG=bg, CARD=card, ELEV=elev, BORDER=border, BORDER_DARK=border_dark,
+        TEXT=text, MUTED=muted, ACCENT=accent, TAB_SEL_BG=tab_sel_bg,
+        TAB_SEL_FG=tab_sel_fg,
+        BTN_BG=btn_bg, BTN_HOVER=_blend(btn_bg, accent, 0.18),
+        BTN_PRESS=_blend(btn_bg, accent, 0.30), ENTRY_BG=entry_bg,
+        BTN_ACC_BG=accent, BTN_ACC_FG=btn_fg, BTN_ACC_BORDER=accent_dark,
+        BTN_ACC_ACTIVE=accent_dark, BTN_ACC_PRESS=_blend(accent_dark, "#000000", 0.15),
+        BTN_ACC_DISABLED=border, SEL_BG=sel_bg, BTN_ACTIVE_BORDER=accent,
+        DISABLED_FG=muted, OK=ok, WARN=warn, ERR=err,
+        RUN_BG=run_bg, RUN_FG=run_fg, RUN_OK=ok, RUN_ERR=err,
+        RUN_WARN=warn, RUN_INFO=run_fg, RUN_TIME=accent,
+        LINK=accent, LIST_BG=card, LIST_FG=text, LIST_SEL_BG=sel_bg,
+        LIST_SEL_FG=sel_fg, PREVIEW_BG=run_bg, PREVIEW_FG=run_fg,
+        TIP_BG=tip_bg, TIP_FG=text,
+        SCROLL_BG=_blend(border, text, 0.28), SCROLL_TROUGH=_blend(elev, bg, 0.5),
+        SCROLL_ARROW=text,
+    )
+
+
+THEMES: Dict[str, Dict[str, str]] = {
+    # 19-4052 Classic Blue × 11-0602 Snow White（年度色，沉稳清爽，默认）
+    "经典蓝 19-4052": _make_theme(
+        "#f4f6f9", "#ffffff", "#eaf0f7", "#d4dfec", "#1b2a41", "#6b7b8e",
+        "#0f4c81", "#dce8f6", "#0f4c81", "#d4e5f7", "#12375d",
+        "#2e7d5b", "#b7791f", "#b83232", "#f8fafc", "#1b2a41", "#eaf0f7"),
+    # 13-1023 Peach Fuzz（2024 年度色）
+    "柔和桃 13-1023": _make_theme(
+        "#fcf6f1", "#fffdfb", "#f6e9df", "#e7d3c5", "#3d2b24", "#8a7165",
+        "#c87150", "#f9e5d8", "#a85132", "#f7dfd1", "#8f4327",
+        "#2e7d5b", "#b7791f", "#b83232", "#fdfaf7", "#3d2b24", "#f6e9df"),
+    # 16-5810 Sage / 15-0343 Greenery（自然绿）
+    "鼠尾草 16-5810": _make_theme(
+        "#f3f6f2", "#ffffff", "#e7efe6", "#cedccb", "#243329", "#6c7e70",
+        "#3e7c59", "#dcebdd", "#2c6344", "#d7ead8", "#22503a",
+        "#2e7d5b", "#b7791f", "#b83232", "#f8fbf8", "#243329", "#e7efe6"),
+    # 13-1407 Rose Quartz（柔和玫瑰）
+    "玫瑰石英 13-1407": _make_theme(
+        "#fbf6f7", "#ffffff", "#f4e7ea", "#e7d2d8", "#3b2a30", "#816c74",
+        "#a64b6a", "#f7e2e9", "#923c5b", "#f5dce5", "#7d3350",
+        "#2e7d5b", "#b7791f", "#b83232", "#fdfafb", "#3b2a30", "#f4e7ea"),
+    # 13-0755 Lemonade / 11-0605 Vanilla Cream（暖黄）
+    "奶油黄 13-0755": _make_theme(
+        "#faf8f2", "#ffffff", "#f3eedf", "#e4dcc5", "#3a3324", "#80765f",
+        "#9c7418", "#f5ebd2", "#825e10", "#f3e6c8", "#6f500d",
+        "#2e7d5b", "#b7791f", "#b83232", "#fcfaf5", "#3a3324", "#f3eedf"),
+    # 17-5104 Ultimate Gray（年度色，中性灰）
+    "终极灰 17-5104": _make_theme(
+        "#1e2022", "#27292c", "#33363a", "#45494f", "#edf0f3", "#a2a9b1",
+        "#9ab4d6", "#354356", "#e5eefb", "#36475b", "#edf3fb",
+        "#7fc39c", "#dbbc7a", "#e38c8c", "#17191b", "#edf0f3", "#33363a", True),
+    # 19-3923 Navy Blazer（深海海军蓝）
+    "海军蓝 19-3923": _make_theme(
+        "#132032", "#1b2c42", "#243852", "#35506e", "#e8f0f8", "#9fb4c9",
+        "#7cb2e8", "#264463", "#dceeff", "#274a6c", "#e8f3ff",
+        "#7fc39c", "#dbbc7a", "#e38c8c", "#0e1928", "#e8f0f8", "#243852", True),
+    # 18-3838 Very Peri（2022 年度色，长春花蓝）
+    "长春花蓝 18-3838": _make_theme(
+        "#1c182c", "#27213c", "#322b4b", "#483f68", "#eeeaf8", "#b0a6c8",
+        "#a695f0", "#3a3159", "#e8e2ff", "#3d3360", "#f0ecff",
+        "#7fc39c", "#dbbc7a", "#e38c8c", "#161224", "#eeeaf8", "#322b4b", True),
+    # 19-5511 Ivy Green / 18-0430 Lichen（常春藤绿）
+    "常春藤绿 19-5511": _make_theme(
+        "#14211c", "#1c2d26", "#253b31", "#365246", "#e6f1eb", "#9bb5a8",
+        "#7cc49c", "#264235", "#ddf5e7", "#27503d", "#e6f7ed",
+        "#7fc39c", "#dbbc7a", "#e38c8c", "#101a16", "#e6f1eb", "#253b31", True),
+    # 17-1230 Mocha Mousse（2025 年度色，摩卡棕）
+    "摩卡棕 17-1230": _make_theme(
+        "#231c19", "#302622", "#3d302a", "#55453c", "#f2eae4", "#b8a599",
+        "#d9a77c", "#48362c", "#f7e4d2", "#4e3a2e", "#f9eadb",
+        "#7fc39c", "#dbbc7a", "#e38c8c", "#1d1714", "#f2eae4", "#3d302a", True),
+    # ---- 常见经典配色（高对比、易阅读）----
+    "经典白 Windows": _make_theme(
+        "#f0f0f0", "#ffffff", "#e6e8ec", "#b8bec8", "#111418", "#505866",
+        "#0067c0", "#dcebfb", "#004e92", "#cfe3fa", "#103a6b",
+        "#1a7540", "#9a5b00", "#b42318", "#fafafa", "#111418", "#e6e8ec"),
+    "经典蓝 Office": _make_theme(
+        "#e8eef7", "#ffffff", "#dce6f3", "#a8bdd6", "#102a43", "#465e78",
+        "#005a9e", "#d4e6f8", "#004578", "#cde2f7", "#0b3358",
+        "#1a7540", "#9a5b00", "#b42318", "#f8fbff", "#102a43", "#dce6f3"),
+    "护眼豆沙绿": _make_theme(
+        "#e3f0e6", "#f5fbf7", "#d4e8da", "#95bda2", "#123020", "#3d604b",
+        "#166b3a", "#cfe9d7", "#0f522c", "#c5e5cf", "#0b3e21",
+        "#1a7540", "#9a5b00", "#b42318", "#f2faf4", "#123020", "#d4e8da"),
+    "VS Code 深色": _make_theme(
+        "#1e1e1e", "#252526", "#2d2d30", "#55585e", "#f2f2f2", "#c8c8c8",
+        "#4fc1ff", "#2f3f4d", "#e2f5ff", "#2a4a5e", "#f2faff",
+        "#6a9955", "#d7ba7d", "#f14c4c", "#181818", "#f2f2f2", "#2d2d30", True),
+    "经典黑高对比": _make_theme(
+        "#000000", "#121212", "#1e1e1e", "#808080", "#ffffff", "#dcdcdc",
+        "#66c2ff", "#1f3b52", "#e6f6ff", "#1a4a6e", "#ffffff",
+        "#66dd88", "#ffd166", "#ff7b7b", "#080808", "#ffffff", "#1e1e1e", True),
+}
+THEME_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "launcher_theme.json")
+THEME_EN = {
+    "经典白 Windows": "Classic White (Windows)",
+    "经典蓝 Office": "Classic Blue (Office)",
+    "护眼豆沙绿": "Eye-care Green",
+    "VS Code 深色": "VS Code Dark",
+    "经典黑高对比": "High Contrast Black",
+    "经典蓝 19-4052": "Classic Blue 19-4052",
+    "柔和桃 13-1023": "Peach Fuzz 13-1023",
+    "鼠尾草 16-5810": "Sage Green 16-5810",
+    "玫瑰石英 13-1407": "Rose Quartz 13-1407",
+    "奶油黄 13-0755": "Lemonade 13-0755",
+    "终极灰 17-5104": "Ultimate Gray 17-5104",
+    "海军蓝 19-3923": "Navy Blazer 19-3923",
+    "长春花蓝 18-3838": "Very Peri 18-3838",
+    "常春藤绿 19-5511": "Ivy Green 19-5511",
+    "摩卡棕 17-1230": "Mocha Mousse 17-1230",
+}
+DEFAULT_THEME = "经典白 Windows"
+
+
+def load_theme_name() -> str:
+    """读取已保存的配色方案；非法值回退到潘通经典蓝。"""
+    try:
+        if os.path.isfile(THEME_FILE):
+            with open(THEME_FILE, "r", encoding="utf-8") as f:
+                name = str(json.load(f).get("theme", ""))
+            if name in THEMES:
+                return name
+    except Exception:  # noqa: BLE001
+        pass
+    return DEFAULT_THEME
+
+
+def save_theme_name(name: str) -> None:
+    try:
+        with open(THEME_FILE, "w", encoding="utf-8") as f:
+            json.dump({"theme": name}, f, ensure_ascii=False, indent=2)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 EN_DICT = {
     "启动": "Start",
     "停止": "Stop",
@@ -329,6 +490,13 @@ EN_DICT = {
     "找不到真实 dsh CLI，无法更新插件。": "Real dsh CLI not found; cannot update plugin.",
     "更新命令将在新窗口执行：\n": "The update command will run in a new window:\n",
     "继续？": "Continue?",
+    "将执行插件更新命令：\n": "Run the plugin update command:\n",
+    "开始更新插件…": "Updating plugin…",
+    "插件更新完成": "Plugin update completed",
+    "插件更新失败：\n": "Plugin update failed:\n",
+    "插件更新失败": "Plugin update failed",
+    "切换配色：%s": "Color theme: %s",
+    "已生效并保存": "Applied and saved",
     "版本：": "Version: ",
     "可更新：": "Update available: ",
 }
@@ -602,6 +770,40 @@ EN_DICT.update({
     "卸载成功": "Removed",
     "操作成功": "Done",
     "开始…": "Starting…",
+    "选预设 · 管插件 · 查版本 · 一键启动": "Presets · Plugins · Versions · One-click launch",
+    "DSH 版本与更新通道": "DSH Version & Release Channels",
+    "发布时间以 npm 为准；点击下方按钮直接安装对应通道，无需多次弹窗。": "Release times come from npm; click a channel's button to install directly.",
+    "待查询": "Pending",
+    "更新到此版本": "Install this version",
+    "发布时间：%s": "Released: %s",
+    "暂无版本": "No version",
+    "该通道暂无可用版本，请先点击「检查更新」。": "No version for this channel yet. Click 'Check updates' first.",
+    "发现新版本：%s（点击下方卡片更新）": "New version found: %s (click a card below to install)",
+    "已是最新版本：%s": "Already up to date: %s",
+    "常用命令": "Commands",
+    "搜索命令：": "Search:",
+    "重置搜索": "Reset",
+    "含 <包名> 等占位符的命令仅支持复制后自行修改。": "Commands with <placeholders> can only be copied and edited manually.",
+    "分类": "Category",
+    "命令": "Command",
+    "说明": "Description",
+    "复制选中命令": "Copy selected",
+    "在下方运行输出中执行": "Run in output panel",
+    "请先选中一条命令。": "Select a command first.",
+    "复制失败": "Copy failed",
+    "该命令含占位符，请复制后替换再手动执行。": "This command contains placeholders; copy and edit it first.",
+    "执行安装命令会更新 DSH 本体，运行中 DSH 进程需先结束。确定继续？": "This installs a new DSH version and will close running DSH processes. Continue?",
+    "运行输出 · 实时指令与结果": "Command Output · Live commands & results",
+    "（所有按钮执行结果都会显示在此）": "(results of all actions appear here)",
+    "确认安装 DSH 版本 %s（通道：%s）？\n\n运行中 DSH 进程会占用安装文件，更新时会自动结束它们；更新完成后请重新启动 DSH Web 以加载新版本。\n\n更新期间请勿关闭本启动器。":
+        "Install DSH version %s (channel: %s)?\n\nRunning DSH processes lock install files and will be closed automatically; restart DSH Web after updating.\n\nKeep this launcher open during the update.",
+    "DSH 更新成功，当前版本：%s\n\n运行中的 DSH Web 已结束，请重新启动后使用。":
+        "DSH updated successfully: %s\n\nRunning DSH Web processes were closed; please restart DSH Web.",
+    "文件仍被占用（EBUSY/EPERM），更新没有完成。\n\n可能原因：DSH 后台进程未完全退出、杀毒软件占用文件，或上次更新残留。\n请在任务管理器结束所有 dsh / node 相关进程后重试，或重启电脑后再更新。\n\n":
+        "Files are still locked (EBUSY/EPERM); update did not finish.\nClose all dsh/node processes in Task Manager or restart your PC, then try again.\n\n",
+    "已结束 %s 个 DSH 进程，更新后需重新启动 DSH Web": "Closed %s DSH process(es); restart DSH Web after updating",
+    "结束 DSH 进程以释放文件占用": "Closing DSH processes to release file locks",
+    "文件被占用，正在释放占用后重试…": "Files locked; releasing locks and retrying…",
 })
 
 CORE_PLUGIN_IDS = {"ui-theme", "ui-layout", "ui-workspace", "ui-renderer",
@@ -2003,7 +2205,19 @@ DSH_UPDATE_URL = "https://www.npmjs.com/package/@deepseek-ai/dsh"
 
 
 def installed_dsh_version() -> str:
-    """读取本机已安装的 DSH 版本：从 fnm 下 dsh 的 package.json 读取，最可靠。"""
+    """读取本机已安装的 DSH 版本：优先读 npm 安装目录，保证与更新目标一致。"""
+    try:
+        npm_exe = find_npm_cmd()
+        if npm_exe:
+            p = os.path.join(os.path.dirname(npm_exe), "node_modules",
+                             "@deepseek-ai", "dsh", "package.json")
+            if os.path.isfile(p):
+                with open(p, "r", encoding="utf-8") as f:
+                    ver = str(json.load(f).get("version", ""))
+                if ver:
+                    return ver
+    except Exception:  # noqa: BLE001
+        pass
     try:
         fnm_root = os.path.join(os.environ.get("APPDATA", ""), "fnm", "node-versions")
         if not os.path.isdir(fnm_root):
@@ -2069,6 +2283,34 @@ def find_npm_cmd() -> str:
 
 DSH_CHANNELS = ("latest", "next", "alpha")
 
+# 常用 DSH 命令速查表：(分类, 命令, 说明)
+# 「执行」按钮会把命令送到下方「运行输出」窗口；含 <profile>/<pkg> 的命令仅复制，不直接执行。
+DSH_COMMANDS: List[Tuple[str, str, str]] = [
+    ("版本与更新", "dsh --version", "查看当前生效的 DSH 版本"),
+    ("版本与更新", "dsh --help", "查看 DSH 启动器参数与示例"),
+    ("版本与更新", "npm view @deepseek-ai/dsh dist-tags time --json", "查询 latest / next / alpha 三通道版本与发布时间"),
+    ("版本与更新", "npm install -g @deepseek-ai/dsh@latest --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs --no-audit --no-fund",
+     "安装 latest 通道（更新前建议先结束运行中的 DSH 进程）"),
+    ("版本与更新", "npm install -g @deepseek-ai/dsh@alpha --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs --no-audit --no-fund",
+     "安装 alpha 通道（含预发布新特性）"),
+    ("启动与会话", "dsh web", "启动 Web 版（默认 profile=web）"),
+    ("启动与会话", "dsh web --help", "查看 Web 版支持的参数"),
+    ("启动与会话", "dsh tui", "启动终端版（profile=tui）"),
+    ("启动与会话", "dsh --profile web --dump-config", "打印当前 profile 合成后的配置树"),
+    ("启动与会话", "dsh --profile web --dump-config-schema", "查看配置结构与字段说明"),
+    ("启动与会话", "dsh --profile rescue --from-default-profile web", "用官方 web 模板重建 rescue profile"),
+    ("插件管理", "dsh plugin --profile web list", "列出 web profile 已安装插件"),
+    ("插件管理", "dsh plugin --profile web outdated", "检查 web profile 中可更新的插件"),
+    ("插件管理", "dsh plugin --profile web up", "更新 web profile 全部插件"),
+    ("插件管理", "dsh plugin --profile web add <包名>", "安装插件到 web profile（请替换 <包名>）"),
+    ("插件管理", "dsh plugin --profile web remove <包名>", "从 web profile 移除插件（请替换 <包名>）"),
+    ("插件管理", "dsh plugin --profile tui up", "更新 tui profile 全部插件"),
+    ("诊断与维护", "npm root -g", "查看 npm 全局安装目录"),
+    ("诊断与维护", "npm list -g @deepseek-ai/dsh --depth=0", "查看全局 DSH 安装版本与路径"),
+    ("诊断与维护", "npm cache verify", "校验并清理 npm 缓存"),
+    ("诊断与维护", "tasklist /FI \"IMAGENAME eq node.exe\"", "查看正在运行的 node 进程"),
+]
+
 
 def _fmt_publish_time(iso: str) -> str:
     """把 npm time 字段的 UTC ISO 字符串转成用户本地时间（含距今提示）。"""
@@ -2102,7 +2344,7 @@ def npm_dsh_channels(timeout: int = 15) -> Dict[str, Dict[str, str]]:
     cmd = [npm_exe, "view", DSH_NPM_PACKAGE, "dist-tags", "time", "--json"]
     try:
         r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace",
-                           timeout=timeout, creationflags=NO_WINDOW)
+                           timeout=timeout, env=npm_env(), creationflags=NO_WINDOW)
         data = json.loads(r.stdout or "")
         tags = data.get("dist-tags", {}) if isinstance(data, dict) else {}
         times = data.get("time", {}) if isinstance(data, dict) else {}
@@ -2133,51 +2375,310 @@ def dsh_update_steps(target_version: str = "") -> str:
     npm_exe = find_npm_cmd() or "npm.cmd"
     ver = "@" + target_version if target_version else "@latest"
     return (T("【更新步骤 / 错误排查】\n")
-            + T("1. 关闭所有 DSH 窗口与浏览器标签；若后台仍有残留进程，请在「进程管理」页结束，或在任务管理器结束命令行含 dsh/lib/bin.js 的 node.exe。\n")
+            + T("1. 关闭所有 DSH 窗口与浏览器标签；若后台仍有残留进程，请在「进程与后台」页结束，或在任务管理器结束命令行含 dsh/lib/bin.js 的 node.exe。\n")
             + T("2. 在 Windows PowerShell 中执行：\n")
-            + f'   "{npm_exe}" install -g {DSH_NPM_PACKAGE}{ver}\n'
+            + f'   $env:PATH = "{os.path.dirname(npm_exe)};$env:PATH"\n'
+            + f'   "{npm_exe}" install -g {DSH_NPM_PACKAGE}{ver} --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs --no-audit --no-fund\n'
             + T("3. 若提示 EBUSY / EPERM（文件被占用）：先彻底结束 DSH 进程，或重启电脑后再试；若提示网络超时，请检查网络或换镜像源。\n")
-            + T("4. 完成后重新打开本启动器，右上角会显示最新版本号。"))
+            + T("4. 完成后重新打开本启动器，左侧会显示最新版本号。"))
 
 
-def update_dsh(target_version: str = "", timeout: int = 300) -> tuple[bool, str]:
+def npm_env() -> Dict[str, str]:
+    """返回带 Node/npm 目录的 PATH 环境，解决 npm.cmd 调不到 node.exe 的问题。"""
+    env = os.environ.copy()
+    if sys.platform != "win32":
+        return env
+    dirs = []
+    npm_exe = find_npm_cmd()
+    if npm_exe:
+        dirs.append(os.path.dirname(npm_exe))
+    # 同时纳入当前工作 PATH 中的 fnm 目录，避免不同副本混用
+    for part in env.get("PATH", "").split(os.pathsep):
+        if part and ("fnm" in part.lower()) and part not in dirs:
+            dirs.append(part)
+    env["PATH"] = os.pathsep.join(dirs + [env.get("PATH", "")])
+    env["npm_config_update_notifier"] = "false"
+    return env
+
+
+def dsh_lock_processes() -> List[Dict[str, Any]]:
+    """列出锁住 DSH 全局安装目录的原生子进程（不含主 host 与启动器自身）。
+
+    实测 Windows 上 npm install -g 报 EBUSY 的根源是 dsh-cua-windows.exe 及其
+    父进程 dsh-subprocess-local，而不是主 host（node.exe ... dsh/lib/bin.js）。
+    同时排除当前进程的祖先链，避免把「正在执行更新的会话」自己杀掉。
+    """
+    if sys.platform != "win32":
+        return []
+    script = (
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,"
+        "Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress"
+    )
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=20, creationflags=NO_WINDOW)
+        data = json.loads(r.stdout.strip() or "[]")
+        if isinstance(data, dict):
+            data = [data]
+        by_pid = {int(d["ProcessId"]): d for d in data
+                  if isinstance(d, dict) and d.get("ProcessId")}
+        protected = set()
+        cur = os.getpid()
+        seen = set()
+        while cur and cur not in seen and cur in by_pid:
+            seen.add(cur)
+            protected.add(cur)
+            cur = int(by_pid[cur].get("ParentProcessId") or 0)
+        out = []
+        for d in data:
+            if not isinstance(d, dict) or not d.get("ProcessId"):
+                continue
+            pid = int(d["ProcessId"])
+            if pid in protected or pid == os.getpid():
+                continue
+            name = str(d.get("Name") or "")
+            cmd = str(d.get("CommandLine") or "")
+            if name == "dsh-cua-windows.exe" or (
+                    name == "node.exe" and "dsh-subprocess-local" in cmd):
+                out.append(d)
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def terminate_dsh_locks() -> int:
+    """结束占用 DSH 原生二进制的辅助进程，返回成功结束的数量。"""
+    if sys.platform != "win32":
+        return 0
+    procs = dsh_lock_processes()
+    killed = 0
+    for p in procs:
+        pid = int(p.get("ProcessId") or 0)
+        if not pid or pid == os.getpid():
+            continue
+        try:
+            subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"],
+                           capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=10, creationflags=NO_WINDOW)
+            killed += 1
+            trace_cmd(f"taskkill /PID {pid} /F /T",
+                      f"{T('释放文件占用')}：{p.get('Name', '')}", "info")
+        except Exception:  # noqa: BLE001
+            pass
+    if killed:
+        time.sleep(0.8)
+    return killed
+
+
+def stop_dsh_hosts_for_update() -> int:
+    """结束所有正在运行的 DSH 主进程与辅助进程（保护启动器自身及祖先链）。
+
+    Windows 上 DSH 运行时会锁住 node_modules 里的原生 DLL（sharp / node-pty /
+    dsh-cua-windows），只有结束主进程才能可靠完成 npm install -g。
+    """
+    if sys.platform != "win32":
+        return 0
+    script = (
+        "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,"
+        "Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress"
+    )
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=20, creationflags=NO_WINDOW)
+        data = json.loads(r.stdout.strip() or "[]")
+        if isinstance(data, dict):
+            data = [data]
+        by_pid = {int(d["ProcessId"]): d for d in data
+                  if isinstance(d, dict) and d.get("ProcessId")}
+        protected = set()
+        cur = os.getpid()
+        seen = set()
+        while cur and cur not in seen and cur in by_pid:
+            seen.add(cur)
+            protected.add(cur)
+            cur = int(by_pid[cur].get("ParentProcessId") or 0)
+        targets = []
+        for d in data:
+            if not isinstance(d, dict) or not d.get("ProcessId"):
+                continue
+            pid = int(d["ProcessId"])
+            if pid in protected or pid == os.getpid():
+                continue
+            cmd = str(d.get("CommandLine") or "")
+            exe = str(d.get("ExecutablePath") or "")
+            name = str(d.get("Name") or "")
+            is_dsh_host = ("@deepseek-ai\\dsh\\lib\\bin.js" in cmd or
+                           "@deepseek-ai/dsh/lib/bin.js" in cmd)
+            is_helper = (name == "dsh-cua-windows.exe" or
+                         "dsh-subprocess-local" in cmd or
+                         ("dsh" in exe.lower() and "node_modules" in exe.lower()))
+            if is_dsh_host or is_helper:
+                targets.append(pid)
+        # 先杀辅助进程再杀主进程，减少互相拉起
+        for pid in sorted(set(targets), reverse=True):
+            try:
+                subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"],
+                               capture_output=True, encoding="utf-8", errors="replace",
+                               timeout=10, creationflags=NO_WINDOW)
+                trace_cmd(f"taskkill /PID {pid} /F /T", T("结束 DSH 进程以释放文件占用"), "info")
+            except Exception:  # noqa: BLE001
+                pass
+        if targets:
+            time.sleep(1.2)
+        return len(targets)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+def _cleanup_npm_staging() -> None:
+    """清理 npm 失败安装遗留的 @deepseek-ai/.dsh-* 临时目录（仅 best-effort）。"""
+    try:
+        npm_exe = find_npm_cmd()
+        if not npm_exe:
+            return
+        scope = os.path.join(os.path.dirname(npm_exe), "node_modules", "@deepseek-ai")
+        if not os.path.isdir(scope):
+            return
+        for name in os.listdir(scope):
+            if name.startswith(".dsh-") or name.startswith(".@deepseek-ai-dsh-"):
+                try:
+                    shutil.rmtree(os.path.join(scope, name), ignore_errors=True)
+                except Exception:  # noqa: BLE001
+                    pass
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _sync_multishells_dsh(expected_ver: str, env: Dict[str, str]) -> None:
+    """只同步当前在用的 fnm_multishells 副本，避免扫描历史数百个临时目录卡住更新。"""
+    if sys.platform != "win32" or not expected_ver:
+        return
+    npm_exe = find_npm_cmd()
+    if not npm_exe:
+        return
+    root = os.path.join(os.environ.get("LOCALAPPDATA", ""), "fnm_multishells")
+    if not os.path.isdir(root):
+        return
+    # 当前 PATH 里的 dsh.cmd 所在目录（真正会影响本机的副本）
+    active_dir = os.path.dirname(find_dsh()[0] or "")
+    prefixes = []
+    if (active_dir and active_dir.lower() != os.path.dirname(npm_exe).lower()
+            and os.path.isfile(os.path.join(active_dir, "dsh.cmd"))):
+        prefixes.append(active_dir)
+    # 再取最近使用的一个 multishell 副本即可；fnm 每次新开终端会自建最新副本
+    try:
+        recent = [os.path.join(root, n) for n in os.listdir(root)]
+        recent = [p for p in recent if os.path.isfile(os.path.join(p, "dsh.cmd"))]
+        recent.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        for p in recent[:1]:
+            if p not in prefixes:
+                prefixes.append(p)
+    except Exception:  # noqa: BLE001
+        pass
+    spec = f"{DSH_NPM_PACKAGE}@{expected_ver}"
+    for prefix in prefixes:
+        name = os.path.basename(prefix)
+        pkg = os.path.join(prefix, "node_modules", "@deepseek-ai", "dsh", "package.json")
+        try:
+            cur = ""
+            if os.path.isfile(pkg):
+                with open(pkg, "r", encoding="utf-8") as f:
+                    cur = str(json.load(f).get("version", ""))
+            if cur == expected_ver:
+                continue
+            cmd = [npm_exe, "install", "-g", "--prefix", prefix, spec,
+                   "--allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs",
+                   "--no-audit", "--no-fund"]
+            trace_cmd(f"npm install -g --prefix {name} {spec}", T("同步终端副本…"), "info")
+            r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace",
+                               timeout=300, env=env, creationflags=NO_WINDOW)
+            trace_cmd(f"npm install -g --prefix {name} {spec}",
+                      T("同步完成") if r.returncode == 0 else _clean_text(r.stderr, 300),
+                      "ok" if r.returncode == 0 else "warn")
+        except Exception as exc:  # noqa: BLE001
+            trace_cmd(f"npm sync {name}", str(exc), "warn")
+
+
+def update_dsh(target_version: str = "", timeout: int = 300,
+               stop_host: bool = True) -> tuple[bool, str]:
     """执行 npm install -g @deepseek-ai/dsh@<目标版本> 升级 DSH 本体。
 
     返回 (是否成功, 输出摘要)。target_version 可以是通道名（latest/next/alpha）
     或具体版本号；为空时按 latest 标签安装。
-    使用 find_npm_cmd() 得到的完整路径，不依赖 PATH；
-    安装到当前 fnm Node 版本的全局目录，与 find_dsh() 一致。
-    """
+    关键修复：补齐 PATH、允许原生脚本、结束占用文件的辅助进程、核验实际版本并同步副本。
+     """
     npm_exe = find_npm_cmd()
     if not npm_exe:
         return False, T("未找到 npm.cmd")
-    spec = DSH_NPM_PACKAGE + ("@" + target_version if target_version else "@latest")
+    env = npm_env()
+    channels = npm_dsh_channels()
+    ch = (target_version or "latest").strip()
+    expected = channels.get(ch, {}).get("version", "")
+    if not expected and ch in DSH_CHANNELS:
+        return False, T("无法获取 %s 通道版本，请检查网络后重试。") % ch
+    ver = expected or (ch if re.match(r"^\d+\.\d+\.\d+", ch) else "")
+    spec = f"{DSH_NPM_PACKAGE}@{ver or 'latest'}"
+    cmd = [npm_exe, "install", "-g", spec,
+           "--allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs",
+           "--no-audit", "--no-fund"]
+    display_cmd = " ".join(cmd).replace(npm_exe, "npm.cmd")
     t0 = time.monotonic()
-    trace_cmd(f'"{npm_exe}" install -g {spec}', T("开始安装…"), "info")
+    trace_cmd(display_cmd, T("开始安装…"), "info")
+    if stop_host:
+        n = stop_dsh_hosts_for_update()
+        if n:
+            trace_cmd("stop DSH processes", T("已结束 %s 个 DSH 进程，更新后需重新启动 DSH Web") % n,
+                      "warn")
+    else:
+        terminate_dsh_locks()
+    out = ""
+    rc = -1
     try:
-        r = subprocess.run([npm_exe, "install", "-g", spec],
-                           capture_output=True, encoding="utf-8", errors="replace",
-                           timeout=timeout,
-                           creationflags=NO_WINDOW)
-        out = "\n".join(x for x in ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines()
-                        if x.strip())
+        for attempt in range(2):
+            r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace",
+                               timeout=timeout, env=env,
+                               creationflags=NO_WINDOW)
+            rc, out = r.returncode, "\n".join(
+                x for x in ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines()
+                if x.strip())
+            if rc == 0:
+                break
+            if ("EBUSY" in out or "EPERM" in out) and attempt == 0:
+                trace_cmd(display_cmd, T("文件被占用，正在释放占用后重试…"), "warn")
+                if stop_host:
+                    stop_dsh_hosts_for_update()
+                else:
+                    terminate_dsh_locks()
+                _cleanup_npm_staging()
+                continue
+            break
         ms = int((time.monotonic() - t0) * 1000)
-        if r.returncode != 0:
+        if rc != 0:
             if "EBUSY" in out or "EPERM" in out:
-                # 不武断归因为「DSH 正在运行」：也可能是杀毒、残留进程或上次更新锁文件
-                msg = (T("文件被占用（EBUSY/EPERM），更新没有完成。\n\n可能原因：DSH 后台进程未完全退出、杀毒软件占用文件，或上次更新残留。\n\n")
+                msg = (T("文件仍被占用（EBUSY/EPERM），更新没有完成。\n\n可能原因：DSH 后台进程未完全退出、杀毒软件占用文件，或上次更新残留。\n请在任务管理器结束所有 dsh / node 相关进程后重试，或重启电脑后再更新。\n\n")
                        + dsh_update_steps(target_version))
-                trace_cmd(f"npm install -g {spec}", f"失败（{ms}ms）：{_clean_text(out, 400)}", "err")
+                trace_cmd(display_cmd, f"失败（{ms}ms）：{_clean_text(out, 500)}", "err")
                 return False, msg
-            msg = ((T("npm 更新失败（退出码 %s）：\n\n%s\n\n") % (r.returncode, out[-1200:]))
+            msg = ((T("npm 更新失败（退出码 %s）：\n\n%s\n\n") % (rc, _clean_text(out, 1200)))
                    + dsh_update_steps(target_version))
-            trace_cmd(f"npm install -g {spec}",
-                      f"失败（{ms}ms，退出码 {r.returncode}）：{_clean_text(out, 400)}", "err")
+            trace_cmd(display_cmd, f"失败（{ms}ms，退出码 {rc}）：{_clean_text(out, 500)}", "err")
             return False, msg
-        trace_cmd(f"npm install -g {spec}", f"完成（{ms}ms）", "ok")
-        return True, _clean_text(out, 800)
+        actual = installed_dsh_version()
+        if expected and actual != expected:
+            msg = (T("安装命令已执行，但版本核验不一致：期望 %s，实际 %s。\n\n") % (expected, actual or T("未知"))
+                   + dsh_update_steps(target_version))
+            trace_cmd(display_cmd, msg.splitlines()[0], "err")
+            return False, msg
+        _cleanup_npm_staging()
+        _sync_multishells_dsh(actual, env)
+        pub = channels.get(ch, {}).get("published", "")
+        summary = (T("已更新到 %s") % actual) + (f"（{T('发布时间')} {pub}）" if pub else "")
+        trace_cmd(display_cmd, f"{T('完成')}（{ms}ms）：{summary}", "ok")
+        return True, summary
     except Exception as e:  # noqa: BLE001
-        trace_cmd(f"npm install -g {spec}", str(e), "err")
+        trace_cmd(display_cmd, str(e), "err")
         return False, str(e)
 
 
@@ -2629,24 +3130,57 @@ class ScrollFrame(ttk.Frame):
 
     def __init__(self, master: Any, **kw: Any) -> None:
         super().__init__(master, **kw)
-        self.canvas = tk.Canvas(self, highlightthickness=0, bd=0)
+        self.canvas = tk.Canvas(self, highlightthickness=0, bd=0,
+                                bg=THEMES[DEFAULT_THEME]["BG"])
+        self.scroll_canvas = self.canvas
         sb = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=sb.set)
-        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        self.sb = sb
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self.inner = ttk.Frame(self.canvas)
+        self.inner = ttk.Frame(self.canvas, style="CardFlat.TFrame")
+        self.canvas._scroll_frame = self
+        self.inner._scroll_frame = self
         self._win = self.canvas.create_window((0, 0), window=self.inner, anchor=tk.NW)
         self.inner.bind("<Configure>", lambda _e: self._sync())
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self._win, width=e.width))
-        self.canvas.bind_all("<MouseWheel>", self._on_wheel, add="+")
+        self.canvas.bind("<Configure>", self._on_canvas_configure)
+        # 不再 bind_all：只绑定自身画布，避免滚轮带动所有页面一起滚动
+        self.canvas.bind("<MouseWheel>", self._on_wheel, add="+")
+        self.canvas.bind("<Button-4>", self._on_wheel, add="+")
+        self.canvas.bind("<Button-5>", self._on_wheel, add="+")
 
     def _on_wheel(self, event: Any) -> None:
-        if not self.winfo_ismapped():
+        """仅当鼠标确实位于本滚动区内才滚动本区。"""
+        w = self.winfo_containing(event.x_root, event.y_root) or getattr(event, "widget", None)
+        cur = w
+        inside = False
+        while cur is not None:
+            if cur is self or cur is self.canvas or cur is self.inner or getattr(cur, "_scroll_frame", None) is self:
+                inside = True
+                break
+            cur = getattr(cur, "master", None)
+        if not inside or not self.winfo_ismapped():
             return
-        self.canvas.yview_scroll(-1 * (event.delta // 120), "units")
+        delta = (1 if getattr(event, "num", 0) == 5 else -1) if not getattr(event, "delta", 0) \
+            else (-1 if event.delta < 0 else 1)
+        self.canvas.yview_scroll(delta, "units")
+        return "break"
 
     def _sync(self) -> None:
         self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self._update_scrollbar()
+
+    def _on_canvas_configure(self, event: Any) -> None:
+        self.canvas.itemconfigure(self._win, width=event.width)
+        self._sync()
+
+    def _update_scrollbar(self) -> None:
+        """内容能完整显示时自动隐藏滚动条，减少视觉干扰。"""
+        bbox = self.canvas.bbox("all")
+        need = bool(bbox and bbox[3] > self.canvas.winfo_height() + 2)
+        if need and not self.sb.winfo_ismapped():
+            self.sb.pack(side=tk.RIGHT, fill=tk.Y)
+        elif not need and self.sb.winfo_ismapped():
+            self.sb.pack_forget()
 
 
 def bind_wraplength(widget: tk.Widget, master: tk.Widget, pad: int = 8) -> None:
@@ -2720,6 +3254,7 @@ class LauncherApp(tk.Tk):
         self.close_to_tray_var = tk.BooleanVar(value=bool(s.get("close_to_tray", True)))
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._after_tray = None
+        self._theme_name = load_theme_name()
         # 启动时即建立托盘图标（不再等到首次关闭才建），避免内存标志与真实图标脱节。
         if self.tray.available and self.close_to_tray_var.get():
             self.tray.create()
@@ -2727,6 +3262,9 @@ class LauncherApp(tk.Tk):
 
         self._build_style()
         self._build_ui()
+        # 鼠标滚轮只滚动指针所在区域（由 _on_app_wheel 分派）
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.bind(ev, self._on_app_wheel, add="+")
         global CMD_TRACE
         CMD_TRACE = self.emit_cmd
         self._start_version_check()
@@ -2743,8 +3281,10 @@ class LauncherApp(tk.Tk):
             self._after_tray = self.after(80, self._pump_tray)
 
     def _pump_tray(self) -> None:
-        self.tray.pump()
         try:
+            if not self.winfo_exists():
+                return
+            self.tray.pump()
             self._after_tray = self.after(80, self._pump_tray)
         except tk.TclError:
             pass
@@ -2825,179 +3365,317 @@ class LauncherApp(tk.Tk):
             self.tray.remove()
 
     # ---- 主题 / 布局 ----
+    def _on_app_wheel(self, event: Any) -> Optional[str]:
+        """滚轮分派：只滚动鼠标所在的一个控件/滚动区，避免所有页面同时滚动。"""
+        w = self.winfo_containing(event.x_root, event.y_root) or getattr(event, "widget", None)
+        cur = w
+        while cur is not None:
+            cls = cur.winfo_class()
+            if cls in ("Text", "Listbox", "Treeview", "TCombobox", "Spinbox"):
+                return None  # 这些控件已有自身的类绑定，只滚自己
+            sf = getattr(cur, "_scroll_frame", None)
+            if sf is not None:
+                if getattr(event, "widget", None) is not sf.canvas:
+                    delta = (1 if getattr(event, "num", 0) == 5 else -1) \
+                        if not getattr(event, "delta", 0) \
+                        else (-1 if event.delta < 0 else 1)
+                    sf.canvas.yview_scroll(delta, "units")
+                return "break"
+            cur = getattr(cur, "master", None)
+        return None
+
     def _build_style(self) -> None:
-        # 现代浅色卡片风格：统一底色、清晰层次、克制强调色
-        BG, CARD, ACCENT, TEXT, MUTED = "#f3f6fb", "#ffffff", "#2563eb", "#1e293b", "#64748b"
+        """按当前经典配色方案重建样式；只改颜色，不改任何尺寸/字号/间距。"""
+        name = getattr(self, "_theme_name", None) or load_theme_name()
+        self._theme_name = name
+        p = THEMES.get(name, THEMES[DEFAULT_THEME])
+        self._palette = p
+        bd = p["BORDER_DARK"]
+        BG, CARD, ELEV, BORDER = p["BG"], p["CARD"], p["ELEV"], p["BORDER"]
+        TEXT, MUTED, ACCENT = p["TEXT"], p["MUTED"], p["ACCENT"]
+        OK, WARN, ERR = p["OK"], p["WARN"], p["ERR"]
         self.configure(bg=BG)
         style = ttk.Style(self)
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure(".", background=BG, foreground=TEXT,
-                        font=("Microsoft YaHei UI", 10))
+        style.configure(".", background=BG, foreground=TEXT, font=("Microsoft YaHei UI", 10))
         style.configure("TFrame", background=BG)
-        style.configure("TLabelframe", background=CARD, bordercolor="#dbe4f0", relief=tk.SOLID)
-        style.configure("TLabelframe.Label", background=CARD, foreground=ACCENT,
+        style.configure("TLabelframe", background=CARD, bordercolor=BORDER, relief=tk.SOLID)
+        style.configure("TLabelframe.Label", background=CARD, foreground=TEXT,
                         font=("Microsoft YaHei UI", 10, "bold"))
         style.configure("TLabel", background=BG, foreground=TEXT)
-        style.configure("Header.TLabel", background=BG, foreground=TEXT)
-        style.configure("Title.TLabel", background=BG, foreground=TEXT,
-                        font=("Microsoft YaHei UI", 17, "bold"))
+        style.configure("Title.TLabel", background=CARD, foreground=TEXT,
+                        font=("Microsoft YaHei UI", 14, "bold"))
         style.configure("Sub.TLabel", background=BG, foreground=MUTED,
-                        font=("Microsoft YaHei UI", 9))
+                        font=("Microsoft YaHei UI", 10))
+        style.configure("CardSub.TLabel", background=CARD, foreground=MUTED,
+                        font=("Microsoft YaHei UI", 10))
         style.configure("Section.TLabel", background=BG, foreground=TEXT,
                         font=("Microsoft YaHei UI", 11, "bold"))
         style.configure("Card.TLabel", background=CARD, foreground=TEXT)
-        style.configure("New.TLabel", background=CARD, foreground="#d97706",
-                        font=("Microsoft YaHei UI", 9, "bold"))
-        style.configure("Ok.TLabel", background=CARD, foreground="#15803d",
-                        font=("Microsoft YaHei UI", 9, "bold"))
-        style.configure("Card.TFrame", background=CARD)
-        style.configure("TButton", padding=(10, 5), background="#ffffff",
-                        bordercolor="#cbd5e1", relief=tk.FLAT, width=-2)
-        style.map("TButton", background=[("active", "#e8f0ff"), ("pressed", "#dbeafe")])
-        style.configure("Accent.TButton", font=("Microsoft YaHei UI", 10, "bold"),
-                        background=ACCENT, foreground="#ffffff", bordercolor=ACCENT,
-                        padding=(14, 7))
-        style.map("Accent.TButton",
-                  background=[("active", "#1d4ed8"), ("pressed", "#1e40af"),
-                              ("disabled", "#93c5fd")])
-        style.configure("TCombobox", padding=4)
-        style.configure("TEntry", padding=4)
-        style.configure("TCheckbutton", background=BG)
-        style.map("TCheckbutton", background=[("active", BG)])
-        style.configure("Treeview", background=CARD, fieldbackground=CARD,
-                        foreground=TEXT, rowheight=26, bordercolor="#dbe4f0")
-        style.configure("Treeview.Heading", background="#e8eef8", foreground=TEXT,
-                        font=("Microsoft YaHei UI", 9, "bold"))
-        style.map("Treeview", background=[("selected", "#dbeafe")],
-                  foreground=[("selected", "#1e293b")])
-        style.configure("TNotebook", background=BG, tabmargins=(2, 6, 2, 0))
-        style.configure("TNotebook.Tab", padding=(14, 6), background="#e6ecf5",
+        style.configure("CardTitle.TLabel", background=CARD,
+                         foreground=p["TITLE_FG"] if "TITLE_FG" in p else _blend(TEXT, ACCENT, 0.28),
+                         font=("Microsoft YaHei UI", 11, "bold"))
+        style.configure("ChannelName.TLabel", background=CARD, foreground=ACCENT,
+                        font=("Microsoft YaHei UI", 10, "bold"))
+        style.configure("ChannelVer.TLabel", background=CARD, foreground=TEXT,
+                        font=("Microsoft YaHei UI", 13, "bold"))
+        style.configure("ChannelTime.TLabel", background=CARD, foreground=MUTED,
                         font=("Microsoft YaHei UI", 10))
-        style.map("TNotebook.Tab", background=[("selected", CARD)],
-                  foreground=[("selected", ACCENT)])
+        style.configure("New.TLabel", background=CARD, foreground=WARN,
+                        font=("Microsoft YaHei UI", 9, "bold"))
+        style.configure("Ok.TLabel", background=CARD, foreground=OK,
+                        font=("Microsoft YaHei UI", 9, "bold"))
+        style.configure("Panel.TFrame", background=CARD, relief=tk.SOLID,
+                        borderwidth=2, bordercolor=p["BORDER_DARK"])
+        style.configure("Card.TFrame", background=CARD, relief=tk.SOLID,
+                        borderwidth=1, bordercolor=bd)
+        style.configure("CardFlat.TFrame", background=CARD)
+        style.configure("Elev.TFrame", background=ELEV)
+        # 普通按钮：独立底色 + 实线边框 + 悬停高亮，确保一眼能看出是可点击按钮
+        style.configure("TButton", padding=(11, 5), background=p["BTN_BG"],
+                         foreground=TEXT, bordercolor=bd, relief=tk.SOLID,
+                         borderwidth=1, width=-2)
+        style.map("TButton",
+                  background=[("active", p["BTN_HOVER"]), ("pressed", p["BTN_PRESS"]),
+                              ("disabled", ELEV)],
+                  bordercolor=[("active", ACCENT), ("pressed", ACCENT), ("disabled", BORDER)],
+                  foreground=[("disabled", p["DISABLED_FG"])])
+        style.configure("Accent.TButton", font=("Microsoft YaHei UI", 10, "bold"),
+                         background=p["BTN_ACC_BG"], foreground=p["BTN_ACC_FG"],
+                         bordercolor=p["BTN_ACC_BORDER"], relief=tk.SOLID,
+                         borderwidth=1, padding=(14, 6))
+        style.map("Accent.TButton",
+                  background=[("active", p["BTN_ACC_ACTIVE"]),
+                              ("pressed", p["BTN_ACC_PRESS"]),
+                              ("disabled", p["BTN_ACC_DISABLED"])],
+                  foreground=[("disabled", p["DISABLED_FG"])])
+        style.configure("Soft.TButton", background=p["BTN_BG"], bordercolor=bd,
+                         foreground=TEXT, relief=tk.SOLID, borderwidth=1, padding=(9, 4))
+        style.map("Soft.TButton", background=[("active", p["BTN_HOVER"]),
+                                              ("pressed", p["BTN_PRESS"])],
+                  bordercolor=[("active", ACCENT)])
+        style.configure("TEntry", padding=4, fieldbackground=p["ENTRY_BG"],
+                         foreground=TEXT, bordercolor=bd, relief=tk.SOLID,
+                         borderwidth=1, insertcolor=TEXT)
+        style.map("TEntry", bordercolor=[("focus", ACCENT)])
+        style.configure("TCombobox", padding=4, fieldbackground=p["ENTRY_BG"],
+                         foreground=TEXT, background=p["BTN_BG"], bordercolor=bd,
+                         arrowcolor=TEXT, relief=tk.SOLID, borderwidth=1)
+        style.map("TCombobox", fieldbackground=[("readonly", p["ENTRY_BG"])],
+                   foreground=[("readonly", TEXT)], bordercolor=[("focus", ACCENT)])
+        style.configure("TCheckbutton", background=BG, foreground=TEXT,
+                         selectcolor=p["ENTRY_BG"], indicatorcolor=bd)
+        style.map("TCheckbutton", background=[("active", BG)],
+                    foreground=[("disabled", p["DISABLED_FG"])])
+        style.configure("TRadiobutton", background=CARD, foreground=TEXT,
+                         selectcolor=p["ENTRY_BG"], indicatorcolor=bd)
+        style.map("TRadiobutton", background=[("active", CARD)])
+        style.configure("Treeview", background=CARD, fieldbackground=CARD,
+                         foreground=TEXT, rowheight=26, bordercolor=bd,
+                         relief=tk.SOLID, borderwidth=1)
+        style.configure("Treeview.Heading", background=ELEV, foreground=TEXT,
+                         font=("Microsoft YaHei UI", 9, "bold"),
+                         bordercolor=bd, relief=tk.SOLID, borderwidth=1)
+        style.map("Treeview", background=[("selected", p["SEL_BG"])],
+                   foreground=[("selected", TEXT)])
+        style.configure("TNotebook", background=BG, tabmargins=(0, 4, 0, 0),
+                        bordercolor=BORDER)
+        style.configure("TNotebook.Tab", padding=(14, 7), background=CARD,
+                          foreground=MUTED, bordercolor=bd, borderwidth=1,
+                          font=("Microsoft YaHei UI", 10))
+        # clam 主题默认给选中态 padding=(6,4,6,2)，导致点击后选项卡变小；
+        # 显式锁定所有状态的 padding 与 lightcolor，保证选中前后尺寸完全一致。
+        tab_pad = (14, 7)
+        style.map("TNotebook.Tab",
+                  background=[("selected", p["TAB_SEL_BG"])],
+                  foreground=[("selected", p["TAB_SEL_FG"])],
+                  padding=[("selected", tab_pad), ("!selected", tab_pad)],
+                   lightcolor=[("selected", bd), ("!selected", bd)])
         style.configure("TPanedwindow", background=BG)
-        style.configure("Vertical.TScrollbar", background="#e2e8f0", troughcolor=BG)
-        style.configure("Horizontal.TScrollbar", background="#e2e8f0", troughcolor=BG)
+        style.configure("Vertical.TScrollbar", background=p["SCROLL_BG"],
+                         troughcolor=p["SCROLL_TROUGH"], arrowcolor=p["SCROLL_ARROW"],
+                         bordercolor=BORDER)
+        style.configure("Horizontal.TScrollbar", background=p["SCROLL_BG"],
+                         troughcolor=p["SCROLL_TROUGH"], arrowcolor=p["SCROLL_ARROW"],
+                         bordercolor=BORDER)
+        self._apply_dynamic_colors()
+
+    def _apply_dynamic_colors(self) -> None:
+        """同步更新非 ttk 控件（tk.Text / Listbox / 手写前景色）的颜色。"""
+        p = self._palette
+        for name, kwargs in (
+            ("preset_listbox", dict(bg=p["LIST_BG"], fg=p["LIST_FG"],
+                                    selectbackground=p["LIST_SEL_BG"],
+                                    selectforeground=p["LIST_SEL_FG"])),
+            ("patch_list", dict(bg=p["LIST_BG"], fg=p["LIST_FG"],
+                                selectbackground=p["LIST_SEL_BG"],
+                                selectforeground=p["LIST_SEL_FG"],
+                                highlightbackground=p["BORDER"])),
+            ("cmd_text", dict(background=p["PREVIEW_BG"], foreground=p["PREVIEW_FG"],
+                              insertbackground=p["PREVIEW_FG"],
+                              highlightbackground=p["BORDER"])),
+            ("run_text", dict(bg=p["RUN_BG"], fg=p["RUN_FG"],
+                              insertbackground=p["RUN_FG"])),
+            ("plugin_desc_label", dict(foreground=p["MUTED"])),
+            ("home_link", dict(foreground=p["LINK"])),
+        ):
+            w = getattr(self, name, None)
+            if w is not None and w.winfo_exists():
+                try:
+                    w.configure(**kwargs)
+                except Exception:  # noqa: BLE001
+                    pass
+        rt = getattr(self, "run_text", None)
+        if rt is not None and rt.winfo_exists():
+            for tag, key in (("ok", "RUN_OK"), ("err", "RUN_ERR"), ("warn", "RUN_WARN"),
+                             ("info", "RUN_INFO"), ("time", "RUN_TIME")):
+                rt.tag_configure(tag, foreground=p[key])
+        sc = getattr(self, "scroll_canvas", None)
+        if sc is not None and sc.winfo_exists():
+            try:
+                sc.configure(bg=p["BG"])
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _on_theme_change(self, _event: Any = None) -> None:
+        """切换配色方案：即时生效并保存，不改窗口/控件尺寸。"""
+        val = self.theme_var.get()
+        name = val if val in THEMES else next(
+            (k for k, v in THEME_EN.items() if v == val), "")
+        if name not in THEMES:
+            return
+        self._theme_name = name
+        save_theme_name(name)
+        self._build_style()
+        trace_cmd(T("切换配色：%s") % name, T("已生效并保存"), "ok")
 
     def _build_ui(self) -> None:
-        main = ttk.Frame(self, padding=(12, 10, 12, 8))
+        main = ttk.Frame(self, padding=(14, 12, 14, 10))
         main.pack(fill=tk.BOTH, expand=True)
 
+        # 顶部标题栏：紧凑高度，小 logo，避免占用工作区
         header = ttk.Frame(main)
-        header.pack(fill=tk.X, pady=(0, 8))
+        header.pack(fill=tk.X, pady=(0, 6))
+        header.configure(style="Panel.TFrame")
+        head_inner = ttk.Frame(header, style="CardFlat.TFrame", padding=(12, 5))
+        head_inner.pack(fill=tk.X)
         png_path = getattr(self, "_logo_clean", os.path.join(HERE, "太阳logo.png"))
         if os.path.isfile(png_path):
             try:
-                self.logo_img = tk.PhotoImage(file=png_path).subsample(4, 4)
-                ttk.Label(header, image=self.logo_img).pack(side=tk.LEFT, padx=(0, 8))
+                self.logo_img = tk.PhotoImage(file=png_path).subsample(8, 8)
+                ttk.Label(head_inner, image=self.logo_img, style="Card.TLabel").pack(
+                    side=tk.LEFT, padx=(0, 8))
             except Exception:  # noqa: BLE001
                 pass
-        ttk.Label(header, text=T("DSH Web 配置启动器"), style="Title.TLabel").pack(side=tk.LEFT)
-        ttk.Label(header, text=T("  选预设 → 调插件 → 一键启动"),
-                  style="Sub.TLabel").pack(side=tk.LEFT, pady=(8, 0))
-
-        # 版本信息条：三通道分别显示版本 + 发布时间，窄屏自动折行
-        info_bar = ttk.Frame(main, style="Card.TFrame", padding=(10, 7))
-        info_bar.pack(fill=tk.X, pady=(0, 8))
-        info_flow = FlowFrame(info_bar, gap_x=8, gap_y=4, style="Card.TFrame")
-        info_flow.pack(fill=tk.X)
+        title_box = ttk.Frame(head_inner, style="CardFlat.TFrame")
+        title_box.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Label(title_box, text=T("DSH Web 配置启动器"), style="Title.TLabel").pack(anchor=tk.W)
+        ttk.Label(title_box, text=T("选预设 · 管插件 · 查版本 · 一键启动"),
+                  style="CardSub.TLabel").pack(anchor=tk.W, pady=(0, 0))
         self.version_var = tk.StringVar(value=T("DSH 版本检查中…"))
-        self.version_label = ttk.Label(info_flow, textvariable=self.version_var,
-                                       style="Section.TLabel", cursor="hand2")
-        self.version_label.bind("<Button-1>", self._on_update_dsh_click)
-        self.channel_vars: Dict[str, tk.StringVar] = {}
-        self.channel_labels: Dict[str, ttk.Label] = {}
-        for ch in DSH_CHANNELS:
-            var = tk.StringVar(value=f"{ch}: …")
-            self.channel_vars[ch] = var
-            lbl = ttk.Label(info_flow, textvariable=var, style="Sub.TLabel", cursor="hand2")
-            lbl.bind("<Button-1>", lambda _e, c=ch: self._on_update_dsh_click(channel=c))
-            self.channel_labels[ch] = lbl
-        self.check_update_btn = ttk.Button(info_flow, text=T("检查更新"),
+        self.version_label = ttk.Label(head_inner, textvariable=self.version_var,
+                                       style="CardSub.TLabel")
+        self.version_label.pack(side=tk.RIGHT, padx=(10, 0))
+        self.check_update_btn = ttk.Button(head_inner, text=T("检查更新"),
                                            command=self._on_update_dsh_click)
+        self.check_update_btn.pack(side=tk.RIGHT, padx=(8, 0))
+        theme_labels = list(THEMES.keys()) if LANG == "zh" else [THEME_EN[k] for k in THEMES]
+        self.theme_var = tk.StringVar(value=(
+            self._theme_name if LANG == "zh" else THEME_EN.get(self._theme_name, self._theme_name)))
+        theme_cb = ttk.Combobox(head_inner, textvariable=self.theme_var,
+                                values=theme_labels, state="readonly", width=14)
+        theme_cb.bind("<<ComboboxSelected>>", self._on_theme_change)
+        theme_cb.pack(side=tk.RIGHT, padx=(6, 0))
         self.lang_var = tk.StringVar(value="中文" if LANG == "zh" else "English")
-        lang_cb = ttk.Combobox(info_flow, textvariable=self.lang_var,
-                               values=["中文", "English"], state="readonly", width=9)
+        lang_cb = ttk.Combobox(head_inner, textvariable=self.lang_var,
+                               values=["中文", "English"], state="readonly", width=8)
         lang_cb.bind("<<ComboboxSelected>>", self._on_language_change)
+        lang_cb.pack(side=tk.RIGHT)
+
         if getattr(self, "_dsh_updating", False):
             self.version_var.set(T("正在更新 DSH…"))
             self.check_update_btn.configure(state=tk.DISABLED)
 
-        # 主体：左侧预设，右侧 Notebook（启动 / 插件配置）
+        # 主体：左侧预设，右侧 Notebook
         paned = ttk.PanedWindow(main, orient=tk.HORIZONTAL)
-        # 注意：先建底部运行输出与操作条，再 pack 主体，避免主体抢占全部高度。
-
-        left = ttk.Frame(paned, padding=(0, 0, 8, 0), style="Card.TFrame")
+        left = ttk.Frame(paned, padding=(12, 12, 10, 12), style="Panel.TFrame")
         paned.add(left, weight=0)
-        ttk.Label(left, text=T("预设配置"), style="Section.TLabel").pack(anchor=tk.W, pady=(0, 6))
-        sf = ttk.Frame(left)
-        sf.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(left, text=T("预设配置"), style="CardTitle.TLabel").pack(anchor=tk.W, pady=(0, 8))
+        sf = ttk.Frame(left, style="Card.TFrame")
+        sf.pack(fill=tk.X, pady=(0, 8))
         self.search_var = tk.StringVar()
         self.search_entry = ttk.Entry(sf, textvariable=self.search_var)
         self.search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.search_entry.bind("<KeyRelease>", lambda _e: self._populate_list())
-        ttk.Button(sf, text=T("清除"), width=6, command=self._clear_search).pack(side=tk.LEFT, padx=(4, 0))
-        lf = ttk.Frame(left)
+        ttk.Button(sf, text="×", width=3, command=self._clear_search).pack(side=tk.LEFT, padx=(2, 0))
+        lf = ttk.Frame(left, style="CardFlat.TFrame")
         lf.pack(fill=tk.BOTH, expand=True)
+        p = self._palette
         self.preset_listbox = tk.Listbox(lf, font=("Microsoft YaHei UI", 10), activestyle="none",
-                                         exportselection=False,
-                                         selectbackground="#2b6cb0", selectforeground="white")
+                                         exportselection=False, selectbackground=p["LIST_SEL_BG"],
+                                         selectforeground=p["LIST_SEL_FG"], relief=tk.FLAT,
+                                         highlightthickness=0, bg=p["LIST_BG"], fg=p["LIST_FG"], bd=0)
         self.preset_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         sb = ttk.Scrollbar(lf, orient=tk.VERTICAL, command=self.preset_listbox.yview)
         sb.pack(side=tk.RIGHT, fill=tk.Y)
         self.preset_listbox.configure(yscrollcommand=sb.set)
         self.preset_listbox.bind("<<ListboxSelect>>", lambda _e: self._on_select())
         self.preset_listbox.bind("<Double-Button-1>", lambda _e: self.launch())
-        lbtn = ttk.Frame(left)
-        lbtn.pack(fill=tk.X, pady=(6, 0))
-        lbtn_a = ttk.Frame(lbtn)
+        lbtn = ttk.Frame(left, style="CardFlat.TFrame")
+        lbtn.pack(fill=tk.X, pady=(8, 0))
+        lbtn_a = ttk.Frame(lbtn, style="CardFlat.TFrame")
         lbtn_a.pack(fill=tk.X)
         ttk.Button(lbtn_a, text=T("＋ 新建"), command=self._new_preset).pack(
             side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Button(lbtn_a, text=T("复制"), command=self._copy_preset).pack(
             side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0))
-        lbtn_b = ttk.Frame(lbtn)
+        lbtn_b = ttk.Frame(lbtn, style="CardFlat.TFrame")
         lbtn_b.pack(fill=tk.X, pady=(4, 0))
         ttk.Button(lbtn_b, text=T("删除"), command=self._delete_preset).pack(
             side=tk.LEFT, fill=tk.X, expand=True)
 
-        right = ttk.Frame(paned, padding=(8, 0, 0, 0))
+        right = ttk.Frame(paned, padding=(10, 0, 0, 0))
         paned.add(right, weight=1)
         self.notebook = ttk.Notebook(right)
         self.notebook.pack(fill=tk.BOTH, expand=True)
 
-        # Tab 1：启动
-        tab1 = ttk.Frame(self.notebook, padding=10)
+        tab1 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
         self.notebook.add(tab1, text=T(" 启动 "))
-        self._build_launch_tab(tab1)
+        sf1 = ScrollFrame(tab1); sf1.pack(fill=tk.BOTH, expand=True)
+        self._build_launch_tab(sf1.inner)
 
-        # Tab 2：插件与功能
-        tab2 = ttk.Frame(self.notebook, padding=10)
+        tab2 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
         self.notebook.add(tab2, text=T(" 插件与功能配置 "))
-        self._build_plugins_tab(tab2)
+        sf2 = ScrollFrame(tab2); sf2.pack(fill=tk.BOTH, expand=True)
+        self._build_plugins_tab(sf2.inner)
 
-        # Tab 3：进程与后台（开机启动 / 服务 / 运行中 dsh）
-        tab3 = ttk.Frame(self.notebook, padding=10)
+        tab3 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
         self.notebook.add(tab3, text=T(" 进程与后台 "))
-        self._build_manage_tab(tab3)
+        sf3 = ScrollFrame(tab3); sf3.pack(fill=tk.BOTH, expand=True)
+        self._build_manage_tab(sf3.inner)
 
-        # Tab 4：配置整理（按四层维度管理 configs/ 下的文件）
-        tab4 = ttk.Frame(self.notebook, padding=10)
+        tab4 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
         self.notebook.add(tab4, text=T(" 配置整理 "))
-        self._build_organizer_tab(tab4)
+        sf4 = ScrollFrame(tab4); sf4.pack(fill=tk.BOTH, expand=True)
+        self._build_organizer_tab(sf4.inner)
 
-        # Tab 5：日志核对（PowerShell 运行日志 + dsh 各类日志）
-        tab_log = ttk.Frame(self.notebook, padding=10)
+        tab_log = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
         self.notebook.add(tab_log, text=T(" 日志核对 "))
-        self._build_log_tab(tab_log)
+        sf_log = ScrollFrame(tab_log); sf_log.pack(fill=tk.BOTH, expand=True)
+        self._build_log_tab(sf_log.inner)
 
-        # Tab 6：关于（作者/时间/说明/GitHub/吾爱破解）
-        tab5 = ttk.Frame(self.notebook, padding=10)
+        tab_cmd = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
+        self.notebook.add(tab_cmd, text=T(" 常用命令 "))
+        sf_cmd = ScrollFrame(tab_cmd); sf_cmd.pack(fill=tk.BOTH, expand=True)
+        self._build_commands_tab(sf_cmd.inner)
+
+        tab5 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
         self.notebook.add(tab5, text=T(" 关于 "))
-        self._build_about_tab(tab5)
+        sf5 = ScrollFrame(tab5); sf5.pack(fill=tk.BOTH, expand=True)
+        self._build_about_tab(sf5.inner)
 
         # 常显「运行输出」窗口：实时显示所有指令与结果
         self._build_run_panel(main)
@@ -3018,41 +3696,203 @@ class LauncherApp(tk.Tk):
             if w < 400:
                 return
             self._sash_init = True
-            paned.sashpos(0, min(200, int(w * 0.28)))
+            paned.sashpos(0, min(210, int(w * 0.26)))
         paned.bind("<Configure>", _init_sash, add="+")
         self.after(400, _init_sash)
 
         if getattr(self, "_version_result", None):
             self._on_version_checked(*self._version_result)
 
+    def _rebuild_channel_cards(self) -> None:
+        """按窗口宽度把 latest / next / alpha 排成 3 列或 1 列卡片，含直接更新按钮。"""
+        grid = getattr(self, "channel_grid", None)
+        if grid is None or not grid.winfo_exists():
+            return
+        w = grid.winfo_width()
+        if w < 50:
+            return
+        cols = 3 if w >= 720 else 1
+        if cols == getattr(self, "_channel_cols", 0):
+            return
+        self._channel_cols = cols
+        for child in grid.winfo_children():
+            child.destroy()
+        local = (getattr(self, "_version_result", None) or ("", {}))[0]
+        channels = (getattr(self, "_version_result", None) or ("", {}))[1] or {}
+        for idx, ch in enumerate(DSH_CHANNELS):
+            card = ttk.Frame(grid, style="Card.TFrame", padding=(10, 8))
+            card.grid(row=idx // cols, column=idx % cols, sticky="nsew",
+                      padx=(0 if idx % cols == cols - 1 else 8, 0),
+                      pady=(0 if idx // cols == 0 else 8, 0))
+            grid.columnconfigure(idx % cols, weight=1)
+            info = channels.get(ch) or {}
+            ver = info.get("version", "")
+            pub = info.get("published", "")
+            top = ttk.Frame(card, style="Card.TFrame")
+            top.pack(fill=tk.X)
+            ttk.Label(top, text=ch.upper(), style="ChannelName.TLabel").pack(side=tk.LEFT)
+            if ver and local:
+                tv, tl = _version_tuple(ver), _version_tuple(local)
+                if tv > tl:
+                    badge, bstyle = T("可更新"), "New.TLabel"
+                elif tv == tl:
+                    badge, bstyle = T("当前版本"), "Ok.TLabel"
+                else:
+                    badge, bstyle = T("旧版本"), "ChannelTime.TLabel"
+            else:
+                badge, bstyle = T("待查询"), "ChannelTime.TLabel"
+            ttk.Label(top, text=badge, style=bstyle).pack(side=tk.RIGHT)
+            ttk.Label(card, text=ver or T("暂无版本"), style="ChannelVer.TLabel").pack(
+                anchor=tk.W, pady=(2, 0))
+            ttk.Label(card, text=T("发布时间：%s") % (pub or T("未知")),
+                      style="ChannelTime.TLabel").pack(anchor=tk.W, pady=(1, 4))
+            btn = ttk.Button(card, text=T("更新到此版本"), style="Soft.TButton",
+                             command=lambda c=ch: self._confirm_channel_update_direct(c))
+            btn.pack(anchor=tk.W)
+            if not ver:
+                btn.configure(state=tk.DISABLED)
+
+    def _confirm_channel_update_direct(self, ch: str) -> None:
+        """点击通道卡片上的「更新」按钮：直接确认并安装该通道，无需再弹选择框。"""
+        result = getattr(self, "_version_result", None) or ("", {})
+        local, channels = result if isinstance(result, tuple) else ("", {})
+        info = (channels or {}).get(ch) or {}
+        if not info.get("version"):
+            messagebox.showwarning(APP_TITLE, T("该通道暂无可用版本，请先点击「检查更新」。"), parent=self)
+            return
+        self._dlg_channels = channels
+        self._dlg_channel_var = tk.StringVar(value=ch)
+        self._dlg_local = local
+        self._confirm_channel_update()
+
+    def _build_commands_tab(self, parent: ttk.Frame) -> None:
+        """常用 DSH 命令页：分类展示、搜索、一键复制或执行（结果显示在运行输出）。"""
+        bar = FlowFrame(parent, gap_x=8, gap_y=4)
+        bar.pack(fill=tk.X, pady=(0, 8))
+        ttk.Label(bar, text=T("搜索命令："), style="Section.TLabel")
+        self.cmd_search_var = tk.StringVar()
+        entry = ttk.Entry(bar, textvariable=self.cmd_search_var, width=24)
+        entry.pack(side=tk.LEFT)
+        entry.bind("<KeyRelease>", lambda _e: self._populate_commands())
+        ttk.Button(bar, text=T("重置搜索"), command=lambda: (
+            self.cmd_search_var.set(""), self._populate_commands())).pack(side=tk.LEFT)
+        ttk.Label(bar, text=T("含 <包名> 等占位符的命令仅支持复制后自行修改。"), style="Sub.TLabel")
+
+        cols = ("category", "command", "desc")
+        body = ttk.Frame(parent)
+        body.pack(fill=tk.BOTH, expand=True)
+        tree = ttk.Treeview(body, columns=cols, show="headings", height=12)
+        tree.heading("category", text=T("分类"))
+        tree.heading("command", text=T("命令"))
+        tree.heading("desc", text=T("说明"))
+        tree.column("category", width=90, minwidth=80, anchor=tk.W)
+        tree.column("command", width=430, minwidth=220, anchor=tk.W, stretch=True)
+        tree.column("desc", width=270, minwidth=160, anchor=tk.W, stretch=True)
+        ysb = ttk.Scrollbar(body, orient=tk.VERTICAL, command=tree.yview)
+        xsb = ttk.Scrollbar(body, orient=tk.HORIZONTAL, command=tree.xview)
+        tree.configure(yscrollcommand=ysb.set, xscrollcommand=xsb.set)
+        tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        ysb.pack(side=tk.RIGHT, fill=tk.Y)
+        xsb.pack(side=tk.BOTTOM, fill=tk.X)
+        tree.bind("<Double-Button-1>", lambda _e: self._copy_selected_command(tree))
+
+        ops = FlowFrame(parent, gap_x=8, gap_y=4)
+        ops.pack(fill=tk.X, pady=(8, 0))
+        ttk.Button(ops, text=T("复制选中命令"), command=lambda: self._copy_selected_command(tree)).pack(
+            side=tk.LEFT, padx=(0, 6))
+        ttk.Button(ops, text=T("在下方运行输出中执行"), style="Accent.TButton",
+                   command=lambda: self._execute_selected_command(tree)).pack(side=tk.LEFT)
+        self.cmd_tree = tree
+        self._populate_commands()
+
+    def _populate_commands(self) -> None:
+        tree = getattr(self, "cmd_tree", None)
+        if tree is None or not tree.winfo_exists():
+            return
+        kw = (getattr(self, "cmd_search_var", None) and self.cmd_search_var.get() or "").strip().lower()
+        for item in tree.get_children():
+            tree.delete(item)
+        for cat, cmd, desc in DSH_COMMANDS:
+            if kw and kw not in (cat + " " + cmd + " " + desc).lower():
+                continue
+            tree.insert("", tk.END, values=(cat, cmd, desc))
+
+    def _selected_command(self) -> str:
+        tree = getattr(self, "cmd_tree", None)
+        if tree is None:
+            return ""
+        sel = tree.selection()
+        return str(tree.item(sel[0], "values")[1]) if sel else ""
+
+    def _copy_selected_command(self, tree: Optional[ttk.Treeview] = None) -> None:
+        cmd = self._selected_command()
+        if not cmd:
+            messagebox.showinfo(APP_TITLE, T("请先选中一条命令。"), parent=self)
+            return
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(cmd)
+            trace_cmd(cmd, T("已复制到剪贴板"), "ok")
+        except Exception as exc:  # noqa: BLE001
+            trace_cmd(cmd, f"{T('复制失败')}：{exc}", "err")
+
+    def _execute_selected_command(self, tree: Optional[ttk.Treeview] = None) -> None:
+        cmd = self._selected_command()
+        if not cmd:
+            messagebox.showinfo(APP_TITLE, T("请先选中一条命令。"), parent=self)
+            return
+        if "<" in cmd and ">" in cmd:
+            messagebox.showwarning(APP_TITLE, T("该命令含占位符，请复制后替换再手动执行。"), parent=self)
+            return
+        if "npm install" in cmd and not messagebox.askokcancel(
+                APP_TITLE, T("执行安装命令会更新 DSH 本体，运行中 DSH 进程需先结束。确定继续？"), parent=self):
+            return
+        q: "queue.Queue[Tuple[int, str, str]]" = queue.Queue()
+
+        def worker() -> None:
+            q.put(_run_ps(cmd, timeout=180, label=cmd))
+
+        threading.Thread(target=worker, daemon=True, name="cmd-runner").start()
+
+        def poll() -> None:
+            try:
+                rc, out, err = q.get_nowait()
+            except queue.Empty:
+                self.after(300, poll)
+                return
+            text = _clean_text((out + "\n" + err).strip(), 2000)
+            trace_cmd(cmd, (T("完成") if rc == 0 else f"{T('退出码')} {rc}")
+                      + (f"\n{text}" if text else ""), "ok" if rc == 0 else "warn")
+        self.after(300, poll)
     # ---- 常显「运行输出」窗口 ----
     def _build_run_panel(self, parent: ttk.Frame) -> None:
-        box = ttk.LabelFrame(parent, text=" " + T("运行输出") + " ", padding=(8, 6))
+        box = ttk.Frame(parent, style="Panel.TFrame", padding=(10, 8))
         box.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
-        bar = FlowFrame(box, gap_x=6, gap_y=3)
-        bar.pack(fill=tk.X, pady=(0, 4))
-        ttk.Label(bar, text=T("运行输出窗口实时显示启动器执行的指令与 DSH 启动日志。"),
-                  style="Sub.TLabel")
-        self.run_height_var = tk.IntVar(value=7)
-        ttk.Button(bar, text=T("展开/收起"), command=self._toggle_run_panel)
-        ttk.Button(bar, text=T("复制"), command=self._copy_run_output)
-        ttk.Button(bar, text=T("清空"), command=self._clear_run_output)
-        ttk.Button(bar, text=T("打开运行日志"), command=self._open_run_log)
+        bar = FlowFrame(box, gap_x=8, gap_y=3, style="CardFlat.TFrame")
+        bar.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(bar, text=T("运行输出 · 实时指令与结果"), style="CardTitle.TLabel")
+        ttk.Label(bar, text=T("（所有按钮执行结果都会显示在此）"), style="CardSub.TLabel")
+        self.run_height_var = tk.IntVar(value=4)
+        ttk.Button(bar, text=T("展开/收起"), style="Soft.TButton", command=self._toggle_run_panel)
+        ttk.Button(bar, text=T("复制"), style="Soft.TButton", command=self._copy_run_output)
+        ttk.Button(bar, text=T("清空"), style="Soft.TButton", command=self._clear_run_output)
+        ttk.Button(bar, text=T("打开运行日志"), style="Soft.TButton", command=self._open_run_log)
 
-        body = ttk.Frame(box)
+        body = ttk.Frame(box, style="CardFlat.TFrame")
         body.pack(fill=tk.X)
-        self.run_text = tk.Text(body, height=7, wrap=tk.WORD, font=("Consolas", 9),
-                                bg="#18212f", fg="#dbeafe", insertbackground="#dbeafe",
-                                relief=tk.FLAT, borderwidth=0, padx=8, pady=6)
+        p = self._palette
+        self.run_text = tk.Text(body, height=4, wrap=tk.WORD, font=("Consolas", 9),
+                                 bg=p["RUN_BG"], fg=p["RUN_FG"], insertbackground=p["RUN_FG"],
+                                 relief=tk.FLAT, borderwidth=0, padx=10, pady=7)
         self.run_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         rysb = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.run_text.yview)
         rysb.pack(side=tk.RIGHT, fill=tk.Y)
         self.run_text.configure(yscrollcommand=rysb.set)
-        self.run_text.tag_configure("ok", foreground="#86efac")
-        self.run_text.tag_configure("err", foreground="#fca5a5")
-        self.run_text.tag_configure("warn", foreground="#fde68a")
-        self.run_text.tag_configure("info", foreground="#dbeafe")
-        self.run_text.tag_configure("time", foreground="#93c5fd")
+        self.run_text.tag_configure("ok", foreground=p["RUN_OK"])
+        self.run_text.tag_configure("err", foreground=p["RUN_ERR"])
+        self.run_text.tag_configure("warn", foreground=p["RUN_WARN"])
+        self.run_text.tag_configure("info", foreground=p["RUN_INFO"])
+        self.run_text.tag_configure("time", foreground=p["RUN_TIME"])
         self.run_text.configure(state=tk.DISABLED)
         self._append_run_output(
             f"[{datetime.now():%H:%M:%S}] {T('等待指令…')}", "info")
@@ -3275,32 +4115,12 @@ class LauncherApp(tk.Tk):
 
     def _on_version_checked(self, local: str,
                             channels: Dict[str, Dict[str, str]]) -> None:
-        """把本机版本与三个通道的版本/发布时间显示在顶部信息条。"""
+        """更新顶部本机版本提示；三通道详情在「检查更新」对话框中展示。"""
         self._version_result = (local, channels)
         if getattr(self, "_dsh_updating", False):
             return
         self.version_var.set((T("本机版本：%s") % local) if local
                              else T("本机版本未知（不影响启动）"))
-        for ch in DSH_CHANNELS:
-            var = self.channel_vars.get(ch)
-            lbl = getattr(self, "channel_labels", {}).get(ch)
-            info = channels.get(ch) or {}
-            ver = info.get("version", "")
-            pub = info.get("published", "")
-            if ver:
-                text = f"{ch}: {ver}" + (f" · {pub}" if pub else "")
-                style = ("New.TLabel" if local and _version_tuple(ver) > _version_tuple(local)
-                         else "Sub.TLabel")
-            else:
-                text = f"{ch}: {T('无此通道')}"
-                style = "Sub.TLabel"
-            if var is not None:
-                var.set(text)
-            if lbl is not None:
-                try:
-                    lbl.configure(style=style)
-                except tk.TclError:
-                    pass
 
     def _open_dsh_update_page(self, _event: Any = None) -> None:
         try:
@@ -3309,7 +4129,7 @@ class LauncherApp(tk.Tk):
             messagebox.showerror(APP_TITLE, T("打开 DSH 更新页面失败：") + str(e), parent=self)
 
     def _on_update_dsh_click(self, _event: Any = None) -> None:
-        """点击「检查更新」或通道标签：后台查询三通道，展示选择对话框。"""
+        """点击「检查更新」：后台查询三通道，弹出版本选择与直接更新对话框。"""
         if getattr(self, "_dsh_updating", False) or getattr(self, "_checking_updates", False):
             return
         self._checking_updates = True
@@ -3338,9 +4158,13 @@ class LauncherApp(tk.Tk):
                 except tk.TclError:
                     pass
             self._on_version_checked(local, channels)
-            prev = getattr(self, "_dlg_channel_var", None)
-            preselect = prev.get() if isinstance(prev, tk.StringVar) else None
-            self._show_channel_dialog(local, channels, preselect=preselect)
+            newest = max((v.get("version", "") for v in channels.values()),
+                         key=_version_tuple, default="")
+            if local and newest and _version_tuple(newest) > _version_tuple(local):
+                self.version_var.set(T("本机版本：%s · 发现新版本 %s") % (local, newest))
+            else:
+                self.version_var.set(T("已是最新版本：%s") % local)
+            self._show_channel_dialog(local, channels)
 
         self.after(300, poll_check)
 
@@ -3390,13 +4214,22 @@ class LauncherApp(tk.Tk):
                 badge, bstyle = T("旧版本"), "Sub.TLabel"
             else:
                 badge, bstyle = T("无此通道"), "Sub.TLabel"
-            row = FlowFrame(card, style="Card.TFrame", padding=(4, 6), gap_x=6, gap_y=2)
+            row = ttk.Frame(card, style="CardFlat.TFrame", padding=(6, 6))
             row.pack(fill=tk.X, pady=2)
-            ttk.Radiobutton(row, text=ch, variable=self._dlg_channel_var, value=ch,
-                            width=10, command=self._on_dlg_channel_change)
-            ttk.Label(row, text=ver or "—", style="Section.TLabel", width=20)
-            ttk.Label(row, text=pub, style="Sub.TLabel")
-            ttk.Label(row, text=badge, style=bstyle)
+            top = ttk.Frame(row, style="CardFlat.TFrame")
+            top.pack(fill=tk.X)
+            ttk.Radiobutton(top, text=ch, variable=self._dlg_channel_var, value=ch,
+                            width=9, command=self._on_dlg_channel_change).pack(side=tk.LEFT)
+            ttk.Label(top, text=ver or "—", style="ChannelVer.TLabel").pack(
+                side=tk.LEFT, padx=(4, 10))
+            ttk.Label(top, text=badge, style=bstyle).pack(side=tk.LEFT)
+            row_btn = ttk.Button(top, text=T("更新到此版本"), style="Soft.TButton",
+                                 command=lambda c=ch: self._confirm_channel_update_direct(c))
+            row_btn.pack(side=tk.RIGHT)
+            ttk.Label(row, text=T("发布时间：%s") % pub, style="ChannelTime.TLabel").pack(
+                anchor=tk.W, pady=(3, 0))
+            if not ver:
+                row_btn.configure(state=tk.DISABLED)
 
         note = ttk.Label(body, text="", style="Sub.TLabel", justify=tk.LEFT)
         note.pack(anchor=tk.W, fill=tk.X, pady=(8, 0))
@@ -3457,36 +4290,14 @@ class LauncherApp(tk.Tk):
             messagebox.showwarning(APP_TITLE, T("该通道暂无可用版本。"),
                                    parent=getattr(self, "_channel_dialog", self))
             return
-        # 更新前检测运行中的 DSH 进程：它们会锁住 native 二进制导致 npm EBUSY
-        try:
-            running = list_dsh_processes()
-        except Exception:  # noqa: BLE001
-            running = []
-        if running:
-            detail = "\n".join(
-                "  - PID %s %s  %s" % (d.get("Pid", ""), d.get("Name", ""),
-                                       (str(d.get("DshPath") or d.get("Cmd", ""))[:160]))
-                for d in running[:8]
-            )
-            msg = (T("当前已有 %s 个 DSH 进程在运行，更新前需要结束它们：\n%s\n\n"
-                     "是 = 强制结束并更新；否 = 仅尝试更新；取消 = 不更新\n\n")
-                   % (len(running), detail) + dsh_update_steps(ch))
-            ans = messagebox.askyesnocancel(APP_TITLE, msg,
-                                            parent=getattr(self, "_channel_dialog", self))
-            if ans is None:
-                return
-            if ans:
-                failed = []
-                for d in running:
-                    ok, info2 = kill_process_tree(str(d.get("Pid", "")))
-                    if not ok:
-                        failed.append("PID %s: %s" % (d.get("Pid", ""), info2[:120]))
-                time.sleep(1.0)
-                if failed:
-                    messagebox.showwarning(
-                        APP_TITLE,
-                        T("以下进程强制关闭失败，更新可能仍会因文件占用失败：\n") + "\n".join(failed),
-                        parent=self)
+        ver = info["version"]
+        msg = (T("确认安装 DSH 版本 %s（通道：%s）？\n\n"
+                 "运行中 DSH 进程会占用安装文件，更新时会自动结束它们；"
+                 "更新完成后请重新启动 DSH Web 以加载新版本。\n\n"
+                 "更新期间请勿关闭本启动器。") % (ver, ch))
+        if not messagebox.askokcancel(APP_TITLE, msg,
+                                      parent=getattr(self, "_channel_dialog", self)):
+            return
         dlg = getattr(self, "_channel_dialog", None)
         if dlg is not None:
             try:
@@ -3502,8 +4313,6 @@ class LauncherApp(tk.Tk):
         btn = getattr(self, "check_update_btn", None)
         if btn is not None:
             btn.configure(state=tk.DISABLED)
-        trace_cmd(f"npm install -g {DSH_NPM_PACKAGE}@{target_version or 'latest'}",
-                  T("开始更新"), "info")
         q: "queue.Queue[Tuple[bool, str]]" = queue.Queue()
 
         def worker() -> None:
@@ -3528,7 +4337,8 @@ class LauncherApp(tk.Tk):
                 new_ver = installed_dsh_version()
                 trace_cmd("DSH update", f"{T('更新完成')}：{new_ver}", "ok")
                 self._start_version_check()
-                messagebox.showinfo(APP_TITLE, T("DSH 更新成功，当前版本：%s") % new_ver,
+                messagebox.showinfo(APP_TITLE,
+                                    T("DSH 更新成功，当前版本：%s\n\n运行中的 DSH Web 已结束，请重新启动后使用。") % new_ver,
                                     parent=self)
             else:
                 trace_cmd("DSH update", T("更新失败"), "err")
@@ -3608,19 +4418,19 @@ class LauncherApp(tk.Tk):
             self._on_select()
 
     def _build_launch_tab(self, parent: ttk.Frame) -> None:
-        detail = ttk.LabelFrame(parent, text=T("预设详情"), padding=10)
+        detail = ttk.LabelFrame(parent, text=T("预设详情"), padding=(8, 5))
         detail.pack(fill=tk.X)
         self.name_var = tk.StringVar(value="—")
         ttk.Label(detail, textvariable=self.name_var, font=("Microsoft YaHei UI", 13, "bold")).pack(anchor=tk.W)
         self.desc_var = tk.StringVar(value="")
         desc_lbl = ttk.Label(detail, textvariable=self.desc_var, justify=tk.LEFT)
-        desc_lbl.pack(anchor=tk.W, fill=tk.X, pady=(6, 0))
+        desc_lbl.pack(anchor=tk.W, fill=tk.X, pady=(2, 0))
         bind_wraplength(desc_lbl, detail, pad=8)
 
-        cfg = ttk.LabelFrame(parent, text=T("启动配置"), padding=10)
-        cfg.pack(fill=tk.BOTH, expand=True, pady=(10, 0))
+        cfg = ttk.LabelFrame(parent, text=T("启动配置"), padding=(8, 6))
+        cfg.pack(fill=tk.BOTH, expand=True, pady=(6, 0))
         row = FlowFrame(cfg, gap_x=6, gap_y=4)
-        row.pack(fill=tk.X, pady=(0, 8))
+        row.pack(fill=tk.X, pady=(0, 4))
         ttk.Label(row, text="Profile：")
         self.profile_combo = ttk.Combobox(row, state="readonly", width=26)
         self.profile_combo.bind("<<ComboboxSelected>>", self._on_profile_change)
@@ -3628,7 +4438,7 @@ class LauncherApp(tk.Tk):
 
         # 多实例端口配置行
         prow = FlowFrame(cfg, gap_x=6, gap_y=4)
-        prow.pack(fill=tk.X, pady=(0, 8))
+        prow.pack(fill=tk.X, pady=(0, 4))
         ttk.Label(prow, text=T("端口："))
         self.port_var = tk.StringVar(value="")
         self.port_entry = ttk.Entry(prow, textvariable=self.port_var, width=14)
@@ -3641,7 +4451,7 @@ class LauncherApp(tk.Tk):
 
         # 启动选项单独一行，避免被端口行的按钮挤出可视区
         orow = FlowFrame(cfg, gap_x=14, gap_y=4)
-        orow.pack(fill=tk.X, pady=(0, 8))
+        orow.pack(fill=tk.X, pady=(0, 4))
         self.no_open_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(orow, text=T("不自动打开浏览器窗口"), variable=self.no_open_var,
                         command=self._on_launch_opt_change)
@@ -3652,31 +4462,37 @@ class LauncherApp(tk.Tk):
 
         # 关闭窗口行为：默认隐藏到系统托盘，可取消改为直接退出。
         crow = FlowFrame(cfg, gap_x=14, gap_y=4)
-        crow.pack(fill=tk.X, pady=(0, 8))
+        crow.pack(fill=tk.X, pady=(0, 4))
         ttk.Checkbutton(crow, text=T("关闭窗口时隐藏到系统托盘（取消则直接退出程序）"),
                         variable=self.close_to_tray_var,
                         command=self._on_close_action_change)
 
         patch_toggle = ttk.Frame(cfg)
-        patch_toggle.pack(fill=tk.X, pady=(4, 2))
+        patch_toggle.pack(fill=tk.X, pady=(2, 1))
         self.use_patches_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(patch_toggle, text=T("叠加 patch 层（取消则命令不含 --patch）"),
                         variable=self.use_patches_var,
                         command=self._on_use_patches_change).pack(side=tk.LEFT)
 
-        ttk.Label(cfg, text=T("叠加的 patch 层（按顺序，后者覆盖前者）：")).pack(anchor=tk.W, pady=(4, 4))
-        self.patch_list = tk.Listbox(cfg, font=("Consolas", 9), height=4, exportselection=False)
+        ttk.Label(cfg, text=T("叠加的 patch 层（按顺序，后者覆盖前者）：")).pack(anchor=tk.W, pady=(2, 2))
+        p = self._palette
+        self.patch_list = tk.Listbox(cfg, font=("Consolas", 9), height=2, exportselection=False,
+                                      bg=p["LIST_BG"], fg=p["LIST_FG"],
+                                      selectbackground=p["LIST_SEL_BG"],
+                                      selectforeground=p["LIST_SEL_FG"], relief=tk.FLAT,
+                                      highlightthickness=1, highlightbackground=p["BORDER"])
         self.patch_list.pack(fill=tk.X)
         pb = FlowFrame(cfg, gap_x=6, gap_y=4)
-        pb.pack(fill=tk.X, pady=(4, 8))
+        pb.pack(fill=tk.X, pady=(3, 4))
         ttk.Button(pb, text=T("添加 patch…"), command=self._add_patch)
         ttk.Button(pb, text=T("移除选中"), command=self._remove_patch)
         ttk.Button(pb, text=T("打开选中 patch"), command=self._open_patch)
 
-        ttk.Label(cfg, text=T("预览命令（只读）：")).pack(anchor=tk.W, pady=(4, 4))
-        self.cmd_text = tk.Text(cfg, height=4, font=("Consolas", 9), wrap=tk.WORD,
-                                background="#f8fafc", relief=tk.FLAT, borderwidth=1,
-                                highlightbackground="#dbe4f0")
+        ttk.Label(cfg, text=T("预览命令（只读）：")).pack(anchor=tk.W, pady=(2, 2))
+        self.cmd_text = tk.Text(cfg, height=1, font=("Consolas", 9), wrap=tk.WORD,
+                                background=p["PREVIEW_BG"], foreground=p["PREVIEW_FG"],
+                                insertbackground=p["PREVIEW_FG"], relief=tk.FLAT, borderwidth=1,
+                                highlightbackground=p["BORDER"])
         self.cmd_text.pack(fill=tk.BOTH, expand=True)
         self.cmd_text.configure(state=tk.DISABLED)
 
@@ -3982,11 +4798,13 @@ class LauncherApp(tk.Tk):
         bind_wraplength(title_lbl, info, pad=8)
         self.plugin_desc = tk.StringVar(value="")
         desc_lbl = ttk.Label(info, textvariable=self.plugin_desc, justify=tk.LEFT,
-                             foreground="#475569")
+                             foreground=self._palette["MUTED"])
+        self.plugin_desc_label = desc_lbl
         desc_lbl.pack(anchor=tk.W, fill=tk.X, pady=(8, 0))
         bind_wraplength(desc_lbl, info, pad=8)
         self.home_link_var = tk.StringVar(value="")
-        self.home_link = ttk.Label(info, textvariable=self.home_link_var, foreground="#0563c1",
+        self.home_link = ttk.Label(info, textvariable=self.home_link_var,
+                                   foreground=self._palette["LINK"],
                                    cursor="hand2")
         self.home_link.pack(anchor=tk.W, fill=tk.X, pady=(12, 0))
         bind_wraplength(self.home_link, info, pad=8)
@@ -4419,7 +5237,8 @@ class LauncherApp(tk.Tk):
         try:
             tip = tk.Toplevel(self)
             tip.overrideredirect(True)
-            ttk.Label(tip, text=f"{T('已复制：')}{text}", background="#ffffe0").pack(padx=6, pady=3)
+            ttk.Label(tip, text=f"{T('已复制：')}{text}", background=self._palette["TIP_BG"],
+                      foreground=self._palette["TIP_FG"]).pack(padx=6, pady=3)
             tip.geometry(f"+{self.winfo_pointerx() + 14}+{self.winfo_pointery() + 14}")
             tip.after(900, tip.destroy)
         except Exception:  # noqa: BLE001
@@ -4465,7 +5284,7 @@ class LauncherApp(tk.Tk):
             ttk.Label(dlg, text=T("（无 GitHub 地址，可手动填写）"), style="Sub.TLabel").pack(anchor=tk.W, padx=14, pady=(2, 0))
         ver_var = tk.StringVar(value="")
         ver_lbl = ttk.Label(dlg, textvariable=ver_var, wraplength=560, justify=tk.LEFT,
-                            foreground="#475569")
+                            foreground=self._palette["MUTED"])
         ver_lbl.pack(anchor=tk.W, fill=tk.X, padx=14, pady=(12, 0))
         bind_wraplength(ver_lbl, dlg, pad=28)
 
@@ -4529,7 +5348,7 @@ class LauncherApp(tk.Tk):
             self.update_btn.configure(state=tk.NORMAL if _update_label(plugin) else tk.DISABLED)
 
     def _update_selected_plugin(self) -> None:
-        """用 dsh plugin --profile <profile> up <pkg> 更新选中的插件（新 PowerShell 窗口，可看进度）。"""
+        """在启动器内执行 dsh plugin --profile <profile> up <pkg>，输出实时显示在「运行输出」窗口。"""
         sel = self.plugin_tree.selection()
         if not sel:
             return
@@ -4543,12 +5362,50 @@ class LauncherApp(tk.Tk):
         if not dsh_exe:
             messagebox.showerror(APP_TITLE, T("找不到真实 dsh CLI，无法更新插件。"), parent=self)
             return
-        cmd = f'& "{dsh_exe}" plugin --profile "{profile}" up "{plugin.package}"'
-        if not messagebox.askyesno(APP_TITLE,
-                                   T("更新命令将在新窗口执行：\n") + cmd + "\n\n" + T("继续？"), parent=self):
+        cmd = [dsh_exe, "plugin", "--profile", profile, "up", plugin.package]
+        display = " ".join(cmd).replace(dsh_exe, "dsh")
+        if getattr(self, "_plugin_updating", False):
             return
-        subprocess.Popen(["powershell", "-NoProfile", "-NoExit", "-Command", cmd],
-                         cwd=HERE, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        if not messagebox.askyesno(APP_TITLE,
+                                   T("将执行插件更新命令：\n") + display + "\n\n" + T("继续？"), parent=self):
+            return
+        self._plugin_updating = True
+        self.update_btn.configure(state=tk.DISABLED)
+        trace_cmd(display, T("开始更新插件…"), "info")
+        q: "queue.Queue[Tuple[bool, str]]" = queue.Queue()
+
+        def worker() -> None:
+            try:
+                r = subprocess.run(cmd, capture_output=True, env=npm_env(),
+                                   encoding="utf-8", errors="replace", timeout=600,
+                                   creationflags=NO_WINDOW)
+                text = "\n".join(x for x in ((r.stdout or "") + "\n" + (r.stderr or "")).splitlines()
+                                 if x.strip())
+                q.put((r.returncode == 0, _clean_text(text, 1200)))
+            except Exception as exc:  # noqa: BLE001
+                q.put((False, str(exc)))
+
+        threading.Thread(target=worker, daemon=True, name="plugin-updater").start()
+
+        def poll() -> None:
+            try:
+                ok, detail = q.get_nowait()
+            except queue.Empty:
+                self.after(400, poll)
+                return
+            self._plugin_updating = False
+            try:
+                self.update_btn.configure(state=tk.NORMAL)
+            except tk.TclError:
+                pass
+            if ok:
+                trace_cmd(display, T("插件更新完成") + ("：" + detail[:300] if detail else ""), "ok")
+            else:
+                trace_cmd(display, T("插件更新失败") + ("：" + detail[:500] if detail else ""), "err")
+                messagebox.showerror(APP_TITLE, T("插件更新失败：\n") + detail, parent=self)
+            self._scan_plugins()
+
+        self.after(400, poll)
 
     def _open_homepage(self) -> None:
         url = self.home_link_var.get()
@@ -4956,7 +5813,9 @@ class LauncherApp(tk.Tk):
                                 state="readonly", width=30)
         layer_cb.pack(fill=tk.X, padx=12)
         layer_cb.bind("<<ComboboxSelected>>", lambda _e: _refresh_preview())
-        help_text = tk.Text(dlg, height=4, wrap=tk.WORD, font=("Microsoft YaHei UI", 9))
+        p = self._palette
+        help_text = tk.Text(dlg, height=4, wrap=tk.WORD, font=("Microsoft YaHei UI", 9),
+                            bg=p["CARD"], fg=p["MUTED"], relief=tk.FLAT, highlightthickness=0)
         help_text.pack(fill=tk.X, padx=12, pady=(6, 0))
         help_text.insert("1.0", layer_help())
         help_text.configure(state=tk.DISABLED)
@@ -4968,7 +5827,9 @@ class LauncherApp(tk.Tk):
                         command=lambda: _refresh_preview()).pack(anchor=tk.W, padx=12, pady=(6, 0))
         ttk.Label(dlg, text=T("启动命令预览"), style="Section.TLabel").pack(anchor=tk.W, padx=12, pady=(8, 2))
         preview = tk.Text(dlg, height=2, font=("Consolas", 9), wrap=tk.WORD,
-                          background="#f5f5f5", relief=tk.SOLID, borderwidth=1)
+                          background=p["PREVIEW_BG"], fg=p["PREVIEW_FG"],
+                          insertbackground=p["PREVIEW_FG"],
+                          relief=tk.SOLID, borderwidth=1, highlightbackground=p["BORDER"])
         preview.pack(fill=tk.X, padx=12)
         preview.configure(state=tk.DISABLED)
 
