@@ -2174,7 +2174,7 @@ class LauncherApp(tk.Tk):
         lbl = ttk.Label(parent, text=info, wraplength=640, justify=tk.LEFT)
         lbl.pack(anchor=tk.W, fill=tk.X, pady=(10, 0))
         links = [
-            (T("GitHub 地址："), "https://github.com/etkane/gsh-Launcher-Multi-configuration"),
+            (T("GitHub 地址："), "https://github.com/etkane/Dsh-Launcher-Multi-configuration"),
             (T("吾爱破解："), "https://www.52pojie.cn/thread-2139493-1-1.html"),
             (T("微信号："), "kanebi"),
         ]

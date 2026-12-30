@@ -1,6 +1,22 @@
 # DSH Web 配置启动器 / DSH Web Launcher
 
 > 中文 | [English](#english)
+>
+> **作者 / Author：BiCang** · **v4.6.0** · [下载便携版（内置 Python）/ Download portable build (Python included)](https://github.com/etkane/Dsh-Launcher-Multi-configuration/releases/latest)
+
+## 界面预览 / Screenshots
+
+**主界面（启动预设 / Main window — Launch presets）**
+
+![主界面 / Main interface](docs/main-interface.png)
+
+**三通道更新选择（latest / next / alpha + 发布时间 / Channel selection with publish time）**
+
+![更新对话框 / Channel update dialog](docs/channel-update-dialog.png)
+
+**常用 DSH 命令页 / Common DSH commands tab**
+
+![常用命令 / Commands tab](docs/commands-tab.png)
 
 一个给普通用户用的图形界面小工具：用 GUI 选择**预设配置**、勾选要开启/关闭的**插件与功能**，然后**一键启动独立的 dsh web 会话**。无需记命令行，不修改 profile 原始配置文件。界面支持**中英双语切换**。
 
@@ -21,7 +37,21 @@ A small GUI tool for everyday users: pick a **preset**, toggle **plugins & featu
 - **配置整理 Organizer**：独立 Tab 按四层维度（Bundle/Profile/Home/Patch）管理所有配置文件，支持新建/重命名/删除/打开，并可列出与清理冗余的独立 profile（内置 profile  protected）。 A dedicated tab manages all config files by the four layers (Bundle/Profile/Home/Patch) — create/rename/delete/open — and lists/cleans redundant isolated profiles (built-in profiles are protected).
 - **零依赖 Zero dependency**：Python 3 + tkinter（Windows 官方 Python 自带），无需第三方库；服务功能可选依赖 pywin32（托盘优先用 pywin32，缺库则自动改为直接退出）。 Python 3 + tkinter (bundled with official Windows Python), no third-party libs required; pywin32 only for the optional service feature (tray uses pywin32 when available, otherwise falls back to quit).
 
+## v4.6 新特性 / What's new in v4.6
+
+- **三通道更新 / Three update channels**：latest / next / alpha 分别显示版本号与发布时间，点击「检查更新」可在弹窗中选择通道并直接更新；更新前自动询问是否结束运行中的 dsh 进程。 / Shows version and publish time for each channel; pick a channel in the dialog to update directly, with a prompt before closing running dsh processes.
+- **内置 Python 便携版 / Portable build with bundled Python**：下载 `Dsh-Launcher-Multi-configuration-v4.6.0-portable.zip`，解压双击 bat 即可运行，目标电脑无需安装 Python；以后改功能直接编辑同目录主程序。 / Download the portable zip, unzip and double-click the `.bat` — no Python installation needed on the target PC; edit the main script in place for future changes.
+- **15 套高对比主题 / 15 high-contrast themes**：含经典白/Office 蓝/护眼绿/VS Code 深色/高对比黑及 10 套潘通色卡，按钮、输入框、模块边界与滚动条清晰可辨，切换主题不改变任何控件尺寸。 / Classic White, Office Blue, Eye-care Green, VS Code Dark, High Contrast Black and 10 Pantone palettes; clearer buttons, fields, borders and scrollbars, with fixed control sizes.
+- **常显运行输出 + 常用命令页 / Live run-output panel + Commands tab**：所有按钮执行的命令与结果实时显示在底部深色窗口；「常用命令」页列出 21 条 dsh 相关命令，可搜索、复制并在运行输出中执行。 / Every command and result appears live in the bottom panel; the Commands tab lists 21 dsh commands with search, copy and run-in-output actions.
+- **滚轮分区与默认完整展示 / Scoped wheel & full-content default**：滚轮只滚动鼠标所在的区域，启动页与常用命令页默认完整展示，内容足够时自动隐藏滚动条。 / Mouse wheel scrolls only the hovered region; the Launch and Commands tabs show their content by default and hide scrollbars when everything fits.
+- **插件更新与进程重启修复 / Plugin update & process restart fixes**：插件在启动器内直接调用 `dsh plugin ... up` 更新；重启进程输出强制 UTF-8 解码，消除乱码并处理 Windows breakaway 权限降级。 / Plugins update in-app via `dsh plugin ... up`; process restart uses UTF-8 decoding (no garbled errors) and handles Windows breakaway permission fallback.
+
 ## 快速开始 / Quick start
+
+**便携版 / Portable (recommended)**：下载 Release 中的 `Dsh-Launcher-Multi-configuration-v4.6.0-portable.zip`，解压后双击 `启动DSH配置启动器-版本检查版.bat`，无需安装 Python。仍需在 PATH 中安装 `dsh` 命令行（用于启动 dsh、更新 DSH 本体与插件）。
+
+**源码版 / Source**：双击 `启动DSH配置启动器-版本检查版.bat`（需先安装 Python 3 且 `dsh` 在 PATH 中）。
+
 
 双击 `启动DSH配置启动器.bat` 即可（需先安装 Python 3 且 `dsh` 在 PATH 中）。
 
@@ -63,7 +93,10 @@ dsh stores conversations per launch cwd (`~/.dsh/sessions/<cwd-encoded>`). The l
 
 | 文件 File | 作用 Purpose |
 |---|---|
-| `启动DSH配置启动器.bat` | 双击入口（自动找 Python，出错停留不闪退）/ Double-click entry (finds Python, stays open on error) |
+| `启动DSH配置启动器-版本检查版.bat` | 推荐双击入口：优先内置 `python\pythonw.exe`，否则用系统 Python / Recommended entry: prefers bundled `python\pythonw.exe`, falls back to system Python |
+| `python\` | 便携版内置 Python 3.12 + tkinter（仅便携包）/ Bundled Python 3.12 + tkinter (portable zip only) |
+| `launcher_theme.json` | 当前配色主题（顶部下拉切换 15 套）/ Current theme (15 palettes in the top dropdown) |
+| `便携版说明.txt` | 便携版运行与二次开发说明 / Portable usage and customization notes |
 | `dsh_web_launcher.py` | GUI 主程序 / Main GUI program |
 | `dsh_service.py` | Windows 服务包装器（可选）/ Windows service wrapper (optional) |
 | `presets.json` | 预设配置 / Presets (name/desc/profile/patch/port/browser options) |
@@ -80,7 +113,7 @@ dsh stores conversations per launch cwd (`~/.dsh/sessions/<cwd-encoded>`). The l
 
 ## 许可 / License
 
-仅供个人学习与本地使用。 / For personal study and local use only.
+作者 / Author：**BiCang**。仅供个人学习与本地使用。 / For personal study and local use only.
 
 ---
 
@@ -90,7 +123,7 @@ dsh stores conversations per launch cwd (`~/.dsh/sessions/<cwd-encoded>`). The l
 
 See the bilingual sections above — every feature, the override order, the multi-instance command and the file table are mirrored in English. The GUI itself switches between Chinese and English via the top-right language dropdown; your choice persists in `settings.json`.
 
-- **Launch**: double-click `启动DSH配置启动器.bat`.
+- **Launch**: double-click `启动DSH配置启动器-版本检查版.bat` (or use the portable zip with bundled Python).
 - **Configure**: pick a preset → tune plugins on the *Plugins & Features* tab → optionally set a port → *Launch DSH Web*.
 - **Background**: the *Processes & Background* tab lets you scan/force-stop dsh processes, enable start-on-login, and manage a Windows service (run the launcher as administrator for the service).
 - **Revert**: all plugin changes live in `configs/*.yml` patches — delete a patch or untoggle to revert, with no changes to your profile's own files.
