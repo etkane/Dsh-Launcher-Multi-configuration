@@ -34,19 +34,19 @@ from datetime import datetime
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from typing import Any, Dict, List, Optional, Tuple
 
-# 系统托盘：优先用 pywin32（Windows 自带 Python 常已安装）；缺库则优雅降级（直接退出）。
+# 系统托盘：纯 ctypes 调用 user32/shell32，便携版 Python 无需 pywin32 也能常驻托盘。
 try:
     if sys.platform == "win32":
         import ctypes
         from ctypes import wintypes
-        import win32gui
-        import win32api
-        import win32con
+        win32gui = win32api = win32con = None  # 保留兼容占位
     else:
         ctypes = None  # type: ignore[assignment]
+        wintypes = None  # type: ignore[assignment]
         win32gui = win32api = win32con = None  # type: ignore[assignment]
 except Exception:  # noqa: BLE001
     ctypes = None  # type: ignore[assignment]
+    wintypes = None  # type: ignore[assignment]
     win32gui = win32api = win32con = None  # type: ignore[assignment]
 
 # 查询类子进程统一用隐藏窗口标志：刷新进程列表/扫描插件等后台命令不再闪 cmd/ps 窗口。
@@ -691,10 +691,23 @@ EN_DICT.update({
 
 EN_DICT.update({
     "检查更新": "Check updates",
+    "更新": "Check",
+    "启动 DSH": "Start DSH",
+    "重启 DSH": "Restart DSH",
     "更新 DSH": "Update DSH",
     "DSH 版本检查中…": "Checking DSH version…",
     "正在检查 DSH 版本…": "Checking DSH versions…",
     "本机版本": "Installed",
+    "版本未知": "Version unknown",
+    "开机启动（登录 Windows 后仅系统托盘常驻，无需管理员）": "Autostart (tray only at logon, no admin needed)",
+    "提示：启用后桌面与任务栏不显示窗口，仅在通知区域留存托盘图标；双击托盘图标可唤出界面。后台 dsh 不弹控制台、不自动打开浏览器。改了预设后请重新点一次“启用”以刷新。": "Tip: No desktop or taskbar window; only a tray icon stays in the notification area. Double-click the tray icon to open the GUI. DSH runs silently in the background without a console or browser. Re-click Enable after editing a preset.",
+    "开机托盘自启：已启用": "Tray autostart: Enabled",
+    "开机托盘自启：未启用": "Tray autostart: Disabled",
+    "开机托盘启动": "Tray startup",
+    "仅系统托盘常驻，后台启动 DSH Web": "Tray icon only; starting DSH Web in background",
+    "未在 PATH 中找到 dsh 命令": "dsh command not found in PATH",
+    " 已占用，自动换空闲端口": " in use, switching to a free port",
+    "以下 patch 未找到：": "Missing patches: ",
     "发布时间": "Released",
     "通道": "Channel",
     "版本": "Version",
@@ -728,6 +741,32 @@ EN_DICT.update({
     "收起": "Collapse",
     "打开运行日志": "Open run log",
     "等待指令…": "Waiting for commands…",
+    "重启 DSH": "Restart DSH",
+    "选预设 · 管插件 · 查版本 · 一键启动": "Presets · Plugins · Versions · Launch",
+    "开机启动与服务": "Start-on-login & Service",
+    "编辑预设文件": "Edit Config Files",
+    "运行输出 · 实时指令与结果": "Run output · live commands and results",
+    "（所有按钮执行结果都会显示在此）": "(All command results appear here)",
+    "后台 DSH 进程 echo 记录": "Background DSH echo",
+    "记录后台 dsh 进程输出（echo 到本页）": "Echo background dsh output to this tab",
+    "所有配置文件（点击二级选项卡切换编辑）": "All config files (click a sub-tab to edit)",
+    "保存": "Save",
+    "重载": "Reload",
+    "打开所在目录": "Open folder",
+    "复制路径": "Copy path",
+    "配置文件已保存：": "Config file saved: ",
+    "保存配置文件失败：\n": "Failed to save config file:\n",
+    "读取配置文件失败：": "Failed to read config file: ",
+    "没有找到可编辑的配置文件。": "No editable config files found.",
+    "重启 DSH 进程": "Restart DSH process",
+    "重启会先强制停止当前选中的 dsh 进程（含子进程），再按原命令行重新启动。继续？":
+        "Restart force-stops the selected dsh process (and children) and relaunches it. Continue?",
+    "未找到运行中的 dsh 进程，请先点“启动 DSH Web”。":
+        "No running dsh process found; click \"Launch DSH Web\" first.",
+    "已重启 dsh 进程（PID %s）。": "Restarted dsh process (PID %s).",
+    "重启 dsh 进程失败：": "Failed to restart dsh process: ",
+    "后台 dsh 输出已开始回显。": "Background dsh output echo enabled.",
+    "后台 dsh 输出回显已关闭。": "Background dsh output echo disabled.",
     "开始安装…": "Starting install…",
     "已复制到剪贴板。": "Copied to clipboard.",
     "未找到 npm.cmd": "npm.cmd not found",
@@ -1527,6 +1566,7 @@ SERVICE_NAME = "DshWebLauncher"
 SERVICE_CONFIG = os.path.join(HERE, "service-config.json")
 SETTINGS_FILE = os.path.join(HERE, "settings.json")
 AUTOSTART_BAT = os.path.join(HERE, "dsh-autostart.bat")
+AUTOSTART_VBS = os.path.join(HERE, "dsh-autostart.vbs")
 AUTOSTART_CONFIG = os.path.join(HERE, "autostart-config.json")
 
 
@@ -1828,38 +1868,55 @@ LANG = "en" if _settings.get("language") == "en" else "zh"
 APP_TITLE = T("DSH Web 配置启动器")  # 根据持久化的语言重算标题
 
 def enable_autostart(preset_name: str, port: str = "", no_open: bool = True) -> None:
-    """写入「启动」文件夹的 bat，实现登录 Windows 后自动启动指定预设的 dsh。
+    """写入「启动」文件夹的静默 VBS，登录 Windows 后仅以系统托盘模式启动启动器。
 
-    开机启动直接跑 dsh（不打开 GUI），默认不弹浏览器；参数为启动时刻快照，
-    改预设设置后需重新点一次「启用」以刷新。
+    VBS 通过 WScript.Shell 以隐藏窗口方式拉起 pythonw.exe --tray-autostart：
+    桌面/任务栏均无窗口，仅在通知区域留存托盘图标；由它再后台拉起 dsh，
+    不弹控制台、不自动打开浏览器。改预设后需重新点一次「启用」以刷新。
     """
     if sys.platform != "win32":
         raise RuntimeError(T("仅 Windows 支持开机启动"))
-    script = os.path.join(HERE, "dsh_web_launcher.py")
-    pyexe = sys.executable
-    use_py = bool(shutil.which("py")) and "pythonw" not in pyexe.lower()
-    runner = "py -3" if use_py else f'"{pyexe}"'
-    # 预设名/端口含中文或空格，直接写 bat 会被代码页破坏；改由 UTF-8 JSON 传参。
+    script = os.path.abspath(__file__)
+    pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+    if os.path.isfile(pyw):
+        runner = f'"{pyw}"'
+    elif shutil.which("py"):
+        runner = "py -3w"
+    else:
+        runner = f'"{sys.executable}"'
+    # 预设名/端口含中文或空格，直接写脚本会被代码页破坏；改由 UTF-8 JSON 传参。
     with open(AUTOSTART_CONFIG, "w", encoding="utf-8") as fh:
         json.dump({"preset": preset_name, "port": port, "no_open": bool(no_open)}, fh,
                   ensure_ascii=False)
-    content = (
-        "@echo off\r\n"
-        f'cd /d "{HERE}"\r\n'
-        f'{runner} "{script}" --autostart-config "{AUTOSTART_CONFIG}"\r\n'
+    def _vbs_quote(s: str) -> str:
+        return '"' + str(s).replace('"', '""') + '"'
+
+    cmdline = f'{runner} {_vbs_quote(script)} --tray-autostart --autostart-config {_vbs_quote(AUTOSTART_CONFIG)}'
+    vbs = (
+        "Set sh = CreateObject(\"WScript.Shell\")\r\n"
+        f"sh.Run {_vbs_quote(cmdline)}, 0, False\r\n"
     )
-    with open(AUTOSTART_BAT, "w", encoding="ascii", errors="ignore") as fh:
-        fh.write(content)
-    # 在「启动」文件夹放一个调用上面 bat 的短 bat，避免中文路径/文件名问题
-    link = os.path.join(startup_dir(), "dsh-autostart.bat")
-    link_content = f'@echo off\r\ncall "{AUTOSTART_BAT}"\r\n'
-    with open(link, "w", encoding="ascii", errors="ignore") as fh:
-        fh.write(link_content)
+    # VBS 走 wscript.exe（无控制台窗口），直接放「启动」文件夹即可，无中文路径问题。
+    link = os.path.join(startup_dir(), "dsh-autostart.vbs")
+    for path in (AUTOSTART_VBS, link):
+        with open(path, "w", encoding="utf-8-sig") as fh:
+            fh.write(vbs)
+    # 清理旧版 bat，避免开机启动两次
+    for old in (AUTOSTART_BAT, os.path.join(startup_dir(), "dsh-autostart.bat")):
+        try:
+            if os.path.isfile(old):
+                os.remove(old)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def disable_autostart() -> None:
-    link = os.path.join(startup_dir(), "dsh-autostart.bat")
-    for path in (link, AUTOSTART_BAT, AUTOSTART_CONFIG):
+    paths = (
+        os.path.join(startup_dir(), "dsh-autostart.vbs"),
+        os.path.join(startup_dir(), "dsh-autostart.bat"),
+        AUTOSTART_VBS, AUTOSTART_BAT, AUTOSTART_CONFIG,
+    )
+    for path in paths:
         try:
             if os.path.isfile(path):
                 os.remove(path)
@@ -1868,7 +1925,9 @@ def disable_autostart() -> None:
 
 
 def autostart_enabled() -> bool:
-    return os.path.isfile(os.path.join(startup_dir(), "dsh-autostart.bat"))
+    d = startup_dir()
+    return (os.path.isfile(os.path.join(d, "dsh-autostart.vbs"))
+            or os.path.isfile(os.path.join(d, "dsh-autostart.bat")))
 
 
 def service_status() -> str:
@@ -2919,54 +2978,129 @@ def _make_ico_from_png(png_path: str, ico_path: str) -> bool:
 
 
 class TrayIcon:
-    """零第三方依赖的系统托盘图标（ctypes + pywin32）。
+    """零第三方依赖的系统托盘图标（纯 ctypes + Shell_NotifyIconW）。
 
-    Windows 通过 Shell_NotifyIcon 注册图标；用一个消息窗口接收左键/右键事件：
-      左键双击 -> 恢复窗口；右键 -> 弹出菜单（恢复窗口 / 启动 / 重启 / 日志 / 退出）。
-    若 pywin32 不可用，available=False，调用方直接退出即可。
+    用一个仅接收消息的隐藏窗口（HWND_MESSAGE）接收托盘事件：
+      左键单击/双击 -> 恢复窗口；右键 -> 菜单（恢复 / 启动 / 重启 / 日志 / 退出）。
+    便携版 Python 无 pywin32 时同样可用。
     """
     def __init__(self, app: "LauncherApp", ico_path: str = "") -> None:
         self.app = app
         self.ico_path = ico_path
         self.hwnd = None
         self.created = False
-        self.available = win32gui is not None
-        self._wm_tray = win32con.WM_USER + 101 if self.available else 0
-        self._menu_restore = T("恢复窗口 (&R)")
-        self._menu_quit = T("退出 (&Q)")
+        self.available = sys.platform == "win32" and ctypes is not None
+        self._wm_tray = 0x0400 + 101  # WM_USER + 101
+        self._user32 = ctypes.windll.user32 if self.available else None
+        self._shell32 = ctypes.windll.shell32 if self.available else None
+        self._cb = None
+        self._nid = None
+        self._shell_notify = self._shell32.Shell_NotifyIconW if self.available else None
+        if self.available:
+            self._setup_prototypes()
+
+    def _setup_prototypes(self) -> None:
+        u, w = self._user32, wintypes
+        self._WNDPROC = ctypes.WINFUNCTYPE(
+            ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+
+        class WNDCLASSW(ctypes.Structure):
+            _fields_ = [
+                ("style", w.UINT), ("lpfnWndProc", self._WNDPROC),
+                ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                ("hInstance", w.HINSTANCE), ("hIcon", w.HICON),
+                ("hCursor", w.HANDLE), ("hbrBackground", w.HANDLE),
+                ("lpszMenuName", w.LPCWSTR), ("lpszClassName", w.LPCWSTR),
+            ]
+
+        class NID(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", w.DWORD), ("hWnd", w.HWND), ("uID", w.UINT),
+                ("uFlags", w.UINT), ("uCallbackMessage", w.UINT),
+                ("hIcon", w.HICON), ("szTip", w.WCHAR * 128),
+                ("dwState", w.DWORD), ("dwStateMask", w.DWORD),
+                ("szInfo", w.WCHAR * 256), ("uVersion", w.UINT),
+                ("szInfoTitle", w.WCHAR * 64), ("dwInfoFlags", w.DWORD),
+                ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", w.HICON),
+            ]
+
+        class MSG(ctypes.Structure):
+            _fields_ = [
+                ("hwnd", w.HWND), ("message", w.UINT),
+                ("wParam", w.WPARAM), ("lParam", w.LPARAM),
+                ("time", w.DWORD), ("pt", w.POINT),
+            ]
+
+        class POINT(ctypes.Structure):
+            _fields_ = [("x", w.LONG), ("y", w.LONG)]
+
+        self._WNDCLASSW, self._NID, self._MSG, self._POINT = WNDCLASSW, NID, MSG, POINT
+        u.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+        u.CreateWindowExW.argtypes = [
+            w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD,
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID]
+        u.CreateWindowExW.restype = w.HWND
+        u.DefWindowProcW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+        u.DefWindowProcW.restype = ctypes.c_ssize_t
+        u.LoadImageW.argtypes = [w.HINSTANCE, w.LPCWSTR, w.UINT,
+                                 ctypes.c_int, ctypes.c_int, w.UINT]
+        u.LoadImageW.restype = w.HICON
+        u.LoadIconW.argtypes = [w.HINSTANCE, w.LPCWSTR]
+        u.LoadIconW.restype = w.HICON
+        u.CreatePopupMenu.restype = w.HMENU
+        u.AppendMenuW.argtypes = [w.HMENU, w.UINT, ctypes.c_size_t, w.LPCWSTR]
+        u.GetCursorPos.argtypes = [ctypes.POINTER(POINT)]
+        u.TrackPopupMenu.argtypes = [w.HMENU, w.UINT, ctypes.c_int, ctypes.c_int,
+                                     ctypes.c_int, w.HWND, w.LPVOID]
+        u.TrackPopupMenu.restype = ctypes.c_int
+        u.DestroyMenu.argtypes = [w.HMENU]
+        u.SetForegroundWindow.argtypes = [w.HWND]
+        u.PeekMessageW.argtypes = [ctypes.POINTER(MSG), w.HWND, w.UINT, w.UINT, w.UINT]
+        u.TranslateMessage.argtypes = [ctypes.POINTER(MSG)]
+        u.DispatchMessageW.argtypes = [ctypes.POINTER(MSG)]
+        u.DestroyWindow.argtypes = [w.HWND]
+        k = ctypes.windll.kernel32
+        k.GetModuleHandleW.argtypes = [w.LPCWSTR]
+        k.GetModuleHandleW.restype = w.HINSTANCE
+        self._kernel32 = k
+        self._shell_notify.argtypes = [w.DWORD, ctypes.c_void_p]
+        self._shell_notify.restype = w.BOOL
 
     def _wndproc(self, hwnd: int, msg: int, wparam: int, lparam: int) -> int:
         if msg == self._wm_tray:
-            # lparam 低字节为鼠标/通知事件
             ev = lparam & 0xFFFF
-            if ev in (win32con.WM_LBUTTONUP, win32con.WM_LBUTTONDBLCLK):
+            if ev in (0x0202, 0x0203):  # WM_LBUTTONUP / WM_LBUTTONDBLCLK
                 self.app._restore_from_tray()
-            elif ev == win32con.WM_RBUTTONUP:
+            elif ev == 0x0205:  # WM_RBUTTONUP
                 self._show_menu()
             return 0
-        if msg == win32con.WM_DESTROY:
+        if msg == 0x0002:  # WM_DESTROY
             return 0
-        # 交给默认处理
         try:
-            return win32gui.DefWindowProc(hwnd, msg, wparam, lparam)
+            return self._user32.DefWindowProcW(hwnd, msg, wparam, lparam)
         except Exception:  # noqa: BLE001
             return 0
 
     def _show_menu(self) -> None:
         try:
-            menu = win32gui.CreatePopupMenu()
-            win32gui.AppendMenu(menu, win32con.MF_STRING, 1, T("恢复窗口 (&R)"))
-            win32gui.AppendMenu(menu, win32con.MF_STRING, 2, T("启动 DSH Web (&S)"))
-            win32gui.AppendMenu(menu, win32con.MF_STRING, 3, T("重启 DSH (&T)"))
-            win32gui.AppendMenu(menu, win32con.MF_STRING, 4, T("打开日志 (&L)"))
-            win32gui.AppendMenu(menu, win32con.MF_STRING, 5, T("退出 (&Q)"))
-            x, y = win32gui.GetCursorPos()
+            u = self._user32
+            menu = u.CreatePopupMenu()
+            items = [
+                (1, T("恢复窗口 (&R)")), (2, T("启动 DSH Web (&S)")),
+                (3, T("重启 DSH (&T)")), (4, T("打开日志 (&L)")),
+                (5, T("退出 (&Q)")),
+            ]
+            for cid, label in items:
+                u.AppendMenuW(menu, 0x0000, cid, label)  # MF_STRING
+            pt = self._POINT()
+            u.GetCursorPos(ctypes.byref(pt))
             try:
-                win32gui.SetForegroundWindow(self.hwnd)
+                u.SetForegroundWindow(self.hwnd)
             except Exception:  # noqa: BLE001
                 pass
-            cmd = win32gui.TrackPopupMenu(menu, win32con.TPM_RETURNCMD, x, y, 0, self.hwnd, None)
-            win32gui.DestroyMenu(menu)
+            cmd = u.TrackPopupMenu(menu, 0x0100, pt.x, pt.y, 0, self.hwnd, None)  # TPM_RETURNCMD
+            u.DestroyMenu(menu)
             if cmd == 1:
                 self.app._restore_from_tray()
             elif cmd == 2:
@@ -2984,47 +3118,35 @@ class TrayIcon:
         if not self.available or self.created:
             return self.created
         try:
-            wc = win32gui.WNDCLASS()
-            wc.hInstance = win32api.GetModuleHandle(None)
+            u = self._user32
+            self._cb = self._WNDPROC(self._wndproc)
+            wc = self._WNDCLASSW()
+            wc.lpfnWndProc = self._cb
+            wc.hInstance = self._kernel32.GetModuleHandleW(None)
             wc.lpszClassName = "DSHLauncherTrayWnd"
-            wc.lpfnWndProc = self._wndproc
             try:
-                win32gui.RegisterClass(wc)
+                u.RegisterClassW(ctypes.byref(wc))
             except Exception:  # noqa: BLE001
                 pass  # 类已注册
-            self.hwnd = win32gui.CreateWindow(
-                "DSHLauncherTrayWnd", "DSH Launcher Tray", 0,
-                0, 0, 0, 0, win32con.HWND_MESSAGE, 0, wc.hInstance, None)
-
-            # NOTIFYICONDATAW（Win7+ 完整结构）
-            class NID(ctypes.Structure):
-                _fields_ = [
-                    ("cbSize", wintypes.DWORD), ("hWnd", wintypes.HWND),
-                    ("uID", wintypes.UINT), ("uFlags", wintypes.UINT),
-                    ("uCallbackMessage", wintypes.UINT), ("hIcon", wintypes.HICON),
-                    ("szTip", wintypes.WCHAR * 128), ("dwState", wintypes.DWORD),
-                    ("dwStateMask", wintypes.DWORD), ("szInfo", wintypes.WCHAR * 256),
-                    ("uVersion", wintypes.UINT), ("szInfoTitle", wintypes.WCHAR * 64),
-                    ("dwInfoFlags", wintypes.DWORD),
-                    ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wintypes.HICON),
-                ]
-            self._nid = NID()
-            self._nid.cbSize = ctypes.sizeof(NID)
-            self._nid.hWnd = self.hwnd
-            self._nid.uID = 1
-            self._nid.uFlags = 0x1 | 0x2 | 0x4  # NIF_MESSAGE | NIF_ICON | NIF_TIP
-            self._nid.uCallbackMessage = self._wm_tray
+            self.hwnd = u.CreateWindowExW(
+                0, "DSHLauncherTrayWnd", "DSH Launcher Tray", 0,
+                0, 0, 0, 0, -3, None, wc.hInstance, None)  # HWND_MESSAGE = -3
+            nid = self._NID()
+            nid.cbSize = ctypes.sizeof(self._NID)
+            nid.hWnd = self.hwnd
+            nid.uID = 1
+            nid.uFlags = 0x1 | 0x2 | 0x4  # NIF_MESSAGE | NIF_ICON | NIF_TIP
+            nid.uCallbackMessage = self._wm_tray
             if self.ico_path and os.path.isfile(self.ico_path):
                 try:
-                    self._nid.hIcon = win32gui.LoadImage(
-                        0, self.ico_path, win32con.IMAGE_ICON, 16, 16, win32con.LR_LOADFROMFILE)
+                    nid.hIcon = u.LoadImageW(None, self.ico_path, 1, 16, 16, 0x10)
                 except Exception:  # noqa: BLE001
-                    self._nid.hIcon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
+                    nid.hIcon = u.LoadIconW(None, 32512)
             else:
-                self._nid.hIcon = win32gui.LoadIcon(0, win32con.IDI_APPLICATION)
-            self._nid.szTip = APP_TITLE[:127]
-            self._shell_notify = ctypes.windll.shell32.Shell_NotifyIconW
-            self._shell_notify(0, ctypes.byref(self._nid))  # NIM_ADD
+                nid.hIcon = u.LoadIconW(None, 32512)  # IDI_APPLICATION
+            nid.szTip = APP_TITLE[:127]
+            self._nid = nid
+            self._shell_notify(0, ctypes.byref(nid))  # NIM_ADD
             self.created = True
             return True
         except Exception as exc:  # noqa: BLE001
@@ -3032,12 +3154,7 @@ class TrayIcon:
             return False
 
     def ensure(self) -> bool:
-        """确保托盘图标真实存在（内存标志会与真实图标脱节）。
-
-        explorer（任务栏）重启会清空全部托盘图标，但本对象的 created
-        标志仍是 True。这里用 NIM_MODIFY 探活；若图标已被清掉则重新 NIM_ADD。
-        消息窗口 hwnd 是 HWND_MESSAGE，不随 explorer 重启销毁，可复用。
-        """
+        """确保托盘图标真实存在（explorer 重启会清空图标，用 NIM_MODIFY 探活并重建）。"""
         if not self.available:
             return False
         if not self.created:
@@ -3052,8 +3169,6 @@ class TrayIcon:
                 return True
         except Exception:  # noqa: BLE001
             pass
-        # 探活/重建都失败也不判定为致命：让调用方保持窗口可见而不是误退出。
-        # 清零标志，下次 ensure/create 会再完整重试一次。
         self.created = False
         return False
 
@@ -3062,23 +3177,28 @@ class TrayIcon:
             return
         try:
             self._shell_notify(2, ctypes.byref(self._nid))  # NIM_DELETE
-            win32gui.DestroyWindow(self.hwnd)
+            self._user32.DestroyWindow(self.hwnd)
         except Exception:  # noqa: BLE001
             pass
         self.created = False
 
     def pump(self) -> None:
         """在 tkinter 的 after 回调中泵送 Windows 消息（不要另起线程）。"""
-        if self.created and win32gui is not None:
-            try:
-                win32gui.PumpWaitingMessages()
-            except Exception:  # noqa: BLE001
-                pass
-            # 定时探活：explorer 重启后自动恢复托盘图标，避免「记忆」脱节。
-            self._probe_tick = getattr(self, "_probe_tick", 0) + 1
-            if self._probe_tick >= 50:  # 每 50 次 ≈ 4 秒
-                self._probe_tick = 0
-                self.ensure()
+        if not self.created or not self.available:
+            return
+        try:
+            u = self._user32
+            msg = self._MSG()
+            while u.PeekMessageW(ctypes.byref(msg), self.hwnd, 0, 0, 0x0001):  # PM_REMOVE
+                u.TranslateMessage(ctypes.byref(msg))
+                u.DispatchMessageW(ctypes.byref(msg))
+        except Exception:  # noqa: BLE001
+            pass
+        # 定时探活：explorer 重启后自动恢复托盘图标，避免「记忆」脱节。
+        self._probe_tick = getattr(self, "_probe_tick", 0) + 1
+        if self._probe_tick >= 50:  # 每 50 次 ≈ 4 秒
+            self._probe_tick = 0
+            self.ensure()
 
 
 class FlowFrame(ttk.Frame):
@@ -3170,7 +3290,9 @@ class ScrollFrame(ttk.Frame):
         self._update_scrollbar()
 
     def _on_canvas_configure(self, event: Any) -> None:
-        self.canvas.itemconfigure(self._win, width=event.width)
+        # 让 inner 至少铺满画布高度，内部 expand=True 的表格/列表才能占满整屏
+        need_h = max(event.height, self.inner.winfo_reqheight())
+        self.canvas.itemconfigure(self._win, width=event.width, height=need_h)
         self._sync()
 
     def _update_scrollbar(self) -> None:
@@ -3209,8 +3331,9 @@ def center_dialog(dlg: tk.Toplevel, width: int, height: int,
 
 
 class LauncherApp(tk.Tk):
-    def __init__(self) -> None:
+    def __init__(self, tray_only: bool = False) -> None:
         super().__init__()
+        self._tray_only = tray_only
         self.title(APP_TITLE)
         self.minsize(760, 520)
         # 按屏幕自适应：小屏（如 1366x768 / 1280x720）也能完整显示，大屏更舒展。
@@ -3258,6 +3381,8 @@ class LauncherApp(tk.Tk):
         # 启动时即建立托盘图标（不再等到首次关闭才建），避免内存标志与真实图标脱节。
         if self.tray.available and self.close_to_tray_var.get():
             self.tray.create()
+        if tray_only and self.tray.available:
+            self.tray.create()  # 托盘自启模式：无论设置如何都必须有托盘图标
         self._schedule_tray_pump()
 
         self._build_style()
@@ -3267,13 +3392,36 @@ class LauncherApp(tk.Tk):
             self.bind(ev, self._on_app_wheel, add="+")
         global CMD_TRACE
         CMD_TRACE = self.emit_cmd
-        self._start_version_check()
+        if tray_only:
+            # 开机托盘模式：不打开界面、不弹提示、不主动发起 npm 网络请求。
+            self.withdraw()
+        else:
+            self._start_version_check()
         if hasattr(self, "autostart_status_var"):
             self._refresh_status()
         self._populate_list()
         if self.preset_listbox.size():
             self.preset_listbox.selection_set(0)
             self._on_select()
+
+    def start_tray_autostart(self, cfg: Dict[str, Any]) -> None:
+        """开机托盘模式入口：按配置静默拉起 dsh，仅托盘图标常驻。"""
+        name = cfg.get("preset", "")
+        idx = next((i for i, p in enumerate(self.presets) if p.name == name), None)
+        if idx is None:
+            idx = 0
+        if idx is not None and idx < self.preset_listbox.size():
+            self.preset_listbox.selection_clear(0, tk.END)
+            self.preset_listbox.selection_set(idx)
+            self._on_select()
+        port = str(cfg.get("port") or "").strip()
+        if port:
+            self.port_var.set(port)
+        if cfg.get("no_open") is not None:
+            self.no_open_var.set(bool(cfg.get("no_open")))
+        self.withdraw()
+        trace_cmd("开机托盘启动", T("仅系统托盘常驻，后台启动 DSH Web"), "info")
+        self.launch(silent=True)
 
     # ---- 系统托盘 / 关闭行为 ----
     def _schedule_tray_pump(self) -> None:
@@ -3494,6 +3642,17 @@ class LauncherApp(tk.Tk):
                   foreground=[("selected", p["TAB_SEL_FG"])],
                   padding=[("selected", tab_pad), ("!selected", tab_pad)],
                    lightcolor=[("selected", bd), ("!selected", bd)])
+        # 配置文件二级选项卡数量多，缩紧内边距与字号避免标签被裁切
+        style.configure("Files.TNotebook", background=BG, tabmargins=(0, 3, 0, 0),
+                        bordercolor=BORDER)
+        style.configure("Files.TNotebook.Tab", padding=(5, 4), background=CARD,
+                        foreground=MUTED, bordercolor=bd, borderwidth=1,
+                        font=("Microsoft YaHei UI", 8))
+        style.map("Files.TNotebook.Tab",
+                  background=[("selected", p["TAB_SEL_BG"])],
+                  foreground=[("selected", p["TAB_SEL_FG"])],
+                  padding=[("selected", (5, 4)), ("!selected", (5, 4))],
+                  lightcolor=[("selected", bd), ("!selected", bd)])
         style.configure("TPanedwindow", background=BG)
         style.configure("Vertical.TScrollbar", background=p["SCROLL_BG"],
                          troughcolor=p["SCROLL_TROUGH"], arrowcolor=p["SCROLL_ARROW"],
@@ -3531,8 +3690,8 @@ class LauncherApp(tk.Tk):
         rt = getattr(self, "run_text", None)
         if rt is not None and rt.winfo_exists():
             for tag, key in (("ok", "RUN_OK"), ("err", "RUN_ERR"), ("warn", "RUN_WARN"),
-                             ("info", "RUN_INFO"), ("time", "RUN_TIME")):
-                rt.tag_configure(tag, foreground=p[key])
+                             ("info", "RUN_INFO"), ("time", "RUN_TIME"), ("dsh", "RUN_INFO")):
+                 rt.tag_configure(tag, foreground=p[key])
         sc = getattr(self, "scroll_canvas", None)
         if sc is not None and sc.winfo_exists():
             try:
@@ -3553,155 +3712,137 @@ class LauncherApp(tk.Tk):
         trace_cmd(T("切换配色：%s") % name, T("已生效并保存"), "ok")
 
     def _build_ui(self) -> None:
-        main = ttk.Frame(self, padding=(14, 12, 14, 10))
+        main = ttk.Frame(self, padding=(12, 8, 12, 8))
         main.pack(fill=tk.BOTH, expand=True)
 
-        # 顶部标题栏：紧凑高度，小 logo，避免占用工作区
+        # 顶部标题栏：副标题紧跟标题，单行紧凑，把空间让给功能区
         header = ttk.Frame(main)
-        header.pack(fill=tk.X, pady=(0, 6))
+        header.pack(fill=tk.X, pady=(0, 5))
         header.configure(style="Panel.TFrame")
-        head_inner = ttk.Frame(header, style="CardFlat.TFrame", padding=(12, 5))
+        head_inner = ttk.Frame(header, style="CardFlat.TFrame", padding=(10, 4))
         head_inner.pack(fill=tk.X)
         png_path = getattr(self, "_logo_clean", os.path.join(HERE, "太阳logo.png"))
         if os.path.isfile(png_path):
             try:
                 self.logo_img = tk.PhotoImage(file=png_path).subsample(8, 8)
                 ttk.Label(head_inner, image=self.logo_img, style="Card.TLabel").pack(
-                    side=tk.LEFT, padx=(0, 8))
+                    side=tk.LEFT, padx=(0, 6))
             except Exception:  # noqa: BLE001
                 pass
         title_box = ttk.Frame(head_inner, style="CardFlat.TFrame")
         title_box.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Label(title_box, text=T("DSH Web 配置启动器"), style="Title.TLabel").pack(anchor=tk.W)
-        ttk.Label(title_box, text=T("选预设 · 管插件 · 查版本 · 一键启动"),
-                  style="CardSub.TLabel").pack(anchor=tk.W, pady=(0, 0))
+        trow = ttk.Frame(title_box, style="CardFlat.TFrame")
+        trow.pack(fill=tk.X)
+        ttk.Label(trow, text=T("DSH Web 配置启动器"), style="Title.TLabel").pack(side=tk.LEFT)
         self.version_var = tk.StringVar(value=T("DSH 版本检查中…"))
         self.version_label = ttk.Label(head_inner, textvariable=self.version_var,
                                        style="CardSub.TLabel")
-        self.version_label.pack(side=tk.RIGHT, padx=(10, 0))
-        self.check_update_btn = ttk.Button(head_inner, text=T("检查更新"),
-                                           command=self._on_update_dsh_click)
-        self.check_update_btn.pack(side=tk.RIGHT, padx=(8, 0))
+        self.lang_var = tk.StringVar(value="中文" if LANG == "zh" else "English")
+        lang_cb = ttk.Combobox(head_inner, textvariable=self.lang_var,
+                               values=["中文", "English"], state="readonly", width=8)
+        lang_cb.bind("<<ComboboxSelected>>", self._on_language_change)
         theme_labels = list(THEMES.keys()) if LANG == "zh" else [THEME_EN[k] for k in THEMES]
         self.theme_var = tk.StringVar(value=(
             self._theme_name if LANG == "zh" else THEME_EN.get(self._theme_name, self._theme_name)))
         theme_cb = ttk.Combobox(head_inner, textvariable=self.theme_var,
                                 values=theme_labels, state="readonly", width=14)
         theme_cb.bind("<<ComboboxSelected>>", self._on_theme_change)
-        theme_cb.pack(side=tk.RIGHT, padx=(6, 0))
-        self.lang_var = tk.StringVar(value="中文" if LANG == "zh" else "English")
-        lang_cb = ttk.Combobox(head_inner, textvariable=self.lang_var,
-                               values=["中文", "English"], state="readonly", width=8)
-        lang_cb.bind("<<ComboboxSelected>>", self._on_language_change)
+        self.check_update_btn = ttk.Button(head_inner, text=T("检查更新"),
+                                           command=self._on_update_dsh_click)
+        self.restart_dsh_btn = ttk.Button(head_inner, text=T("重启 DSH"),
+                                          style="Soft.TButton", command=self._restart_dsh)
+        self.launch_btn = ttk.Button(head_inner, text=T("启动 DSH"),
+                                     style="Accent.TButton", command=self.launch)
+        # side=RIGHT 的 pack 顺序与视觉顺序相反：
+        # 视觉：本机版本 → 检查更新 → 主题 → 语言 → 重启 DSH → 启动 DSH
+        self.launch_btn.pack(side=tk.RIGHT, padx=(6, 0))
+        self.restart_dsh_btn.pack(side=tk.RIGHT, padx=(6, 0))
         lang_cb.pack(side=tk.RIGHT)
+        theme_cb.pack(side=tk.RIGHT, padx=(4, 0))
+        self.check_update_btn.pack(side=tk.RIGHT, padx=(6, 0))
+        self.version_label.pack(side=tk.RIGHT, padx=(8, 0))
+        self._head_theme_cb = theme_cb
+        self._head_lang_cb = lang_cb
 
         if getattr(self, "_dsh_updating", False):
             self.version_var.set(T("正在更新 DSH…"))
             self.check_update_btn.configure(state=tk.DISABLED)
 
-        # 主体：左侧预设，右侧 Notebook
-        paned = ttk.PanedWindow(main, orient=tk.HORIZONTAL)
-        left = ttk.Frame(paned, padding=(12, 12, 10, 12), style="Panel.TFrame")
-        paned.add(left, weight=0)
-        ttk.Label(left, text=T("预设配置"), style="CardTitle.TLabel").pack(anchor=tk.W, pady=(0, 8))
-        sf = ttk.Frame(left, style="Card.TFrame")
-        sf.pack(fill=tk.X, pady=(0, 8))
-        self.search_var = tk.StringVar()
-        self.search_entry = ttk.Entry(sf, textvariable=self.search_var)
-        self.search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
-        self.search_entry.bind("<KeyRelease>", lambda _e: self._populate_list())
-        ttk.Button(sf, text="×", width=3, command=self._clear_search).pack(side=tk.LEFT, padx=(2, 0))
-        lf = ttk.Frame(left, style="CardFlat.TFrame")
-        lf.pack(fill=tk.BOTH, expand=True)
-        p = self._palette
-        self.preset_listbox = tk.Listbox(lf, font=("Microsoft YaHei UI", 10), activestyle="none",
-                                         exportselection=False, selectbackground=p["LIST_SEL_BG"],
-                                         selectforeground=p["LIST_SEL_FG"], relief=tk.FLAT,
-                                         highlightthickness=0, bg=p["LIST_BG"], fg=p["LIST_FG"], bd=0)
-        self.preset_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        sb = ttk.Scrollbar(lf, orient=tk.VERTICAL, command=self.preset_listbox.yview)
-        sb.pack(side=tk.RIGHT, fill=tk.Y)
-        self.preset_listbox.configure(yscrollcommand=sb.set)
-        self.preset_listbox.bind("<<ListboxSelect>>", lambda _e: self._on_select())
-        self.preset_listbox.bind("<Double-Button-1>", lambda _e: self.launch())
-        lbtn = ttk.Frame(left, style="CardFlat.TFrame")
-        lbtn.pack(fill=tk.X, pady=(8, 0))
-        lbtn_a = ttk.Frame(lbtn, style="CardFlat.TFrame")
-        lbtn_a.pack(fill=tk.X)
-        ttk.Button(lbtn_a, text=T("＋ 新建"), command=self._new_preset).pack(
-            side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Button(lbtn_a, text=T("复制"), command=self._copy_preset).pack(
-            side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0))
-        lbtn_b = ttk.Frame(lbtn, style="CardFlat.TFrame")
-        lbtn_b.pack(fill=tk.X, pady=(4, 0))
-        ttk.Button(lbtn_b, text=T("删除"), command=self._delete_preset).pack(
-            side=tk.LEFT, fill=tk.X, expand=True)
-
-        right = ttk.Frame(paned, padding=(10, 0, 0, 0))
-        paned.add(right, weight=1)
-        self.notebook = ttk.Notebook(right)
+        # 主体：全宽选项卡，一眼可见所有功能
+        self.notebook = ttk.Notebook(main)
         self.notebook.pack(fill=tk.BOTH, expand=True)
 
-        tab1 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
-        self.notebook.add(tab1, text=T(" 启动 "))
-        sf1 = ScrollFrame(tab1); sf1.pack(fill=tk.BOTH, expand=True)
-        self._build_launch_tab(sf1.inner)
+        self._tab_defs: list[tuple[Any, str, Any]] = []
 
-        tab2 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
-        self.notebook.add(tab2, text=T(" 插件与功能配置 "))
-        sf2 = ScrollFrame(tab2); sf2.pack(fill=tk.BOTH, expand=True)
-        self._build_plugins_tab(sf2.inner)
+        def _add_tab(label: str, builder: Any) -> Any:
+            tab = ttk.Frame(self.notebook, padding=(8, 6), style="Panel.TFrame")
+            self.notebook.add(tab, text=T(label))
+            sf = ScrollFrame(tab)
+            sf.pack(fill=tk.BOTH, expand=True)
+            builder(sf.inner)
+            self._tab_defs.append((tab, label, builder))
+            return tab
 
-        tab3 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
-        self.notebook.add(tab3, text=T(" 进程与后台 "))
-        sf3 = ScrollFrame(tab3); sf3.pack(fill=tk.BOTH, expand=True)
-        self._build_manage_tab(sf3.inner)
-
-        tab4 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
-        self.notebook.add(tab4, text=T(" 配置整理 "))
-        sf4 = ScrollFrame(tab4); sf4.pack(fill=tk.BOTH, expand=True)
-        self._build_organizer_tab(sf4.inner)
-
-        tab_log = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
-        self.notebook.add(tab_log, text=T(" 日志核对 "))
-        sf_log = ScrollFrame(tab_log); sf_log.pack(fill=tk.BOTH, expand=True)
-        self._build_log_tab(sf_log.inner)
-
-        tab_cmd = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
-        self.notebook.add(tab_cmd, text=T(" 常用命令 "))
-        sf_cmd = ScrollFrame(tab_cmd); sf_cmd.pack(fill=tk.BOTH, expand=True)
-        self._build_commands_tab(sf_cmd.inner)
-
-        tab5 = ttk.Frame(self.notebook, padding=(8, 8), style="Panel.TFrame")
-        self.notebook.add(tab5, text=T(" 关于 "))
-        sf5 = ScrollFrame(tab5); sf5.pack(fill=tk.BOTH, expand=True)
-        self._build_about_tab(sf5.inner)
-
-        # 常显「运行输出」窗口：实时显示所有指令与结果
-        self._build_run_panel(main)
-
-        # 底部操作条
-        actions = FlowFrame(main, gap_x=8, gap_y=4)
-        actions.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
-        ttk.Label(actions, text=T("提示：启动的是全新独立会话，不影响当前页面。"),
-                  style="Sub.TLabel")
-        ttk.Button(actions, text=T("编辑预设文件"), command=self._open_presets_file)
-        self.launch_btn = ttk.Button(actions, text=T("启动 DSH Web"), style="Accent.TButton", command=self.launch)
-        paned.pack(fill=tk.BOTH, expand=True)
-        # 保证低分辨率下左侧预设列表仍有足够宽度（用户仍可手动拖动分隔条）
-        def _init_sash(_e: Any = None) -> None:
-            if getattr(self, "_sash_init", False) or not paned.winfo_exists():
-                return
-            w = paned.winfo_width()
-            if w < 400:
-                return
-            self._sash_init = True
-            paned.sashpos(0, min(210, int(w * 0.26)))
-        paned.bind("<Configure>", _init_sash, add="+")
-        self.after(400, _init_sash)
+        self.tab_presets = _add_tab(" 预设配置 ", self._build_presets_tab)
+        self.tab_launch = _add_tab(" 启动 ", self._build_launch_tab)
+        _add_tab(" 插件与功能配置 ", self._build_plugins_tab)
+        _add_tab(" 进程与后台 ", self._build_manage_tab)
+        _add_tab(" 开机启动与服务 ", self._build_boot_service_tab)
+        _add_tab(" 配置整理 ", self._build_organizer_tab)
+        self.tab_files = _add_tab(" 编辑预设文件 ", self._build_config_files_tab)
+        _add_tab(" 日志核对 ", self._build_log_tab)
+        _add_tab(" 常用命令 ", self._build_commands_tab)
+        self.tab_run = _add_tab(" 运行输出 ", self._build_run_tab)
+        _add_tab(" 关于 ", self._build_about_tab)
+        self.notebook.select(self.tab_launch)
+        self.bind("<Configure>", self._adapt_density, add="+")
+        self.after(150, self._adapt_density)
 
         if getattr(self, "_version_result", None):
             self._on_version_checked(*self._version_result)
+
+    def _adapt_density(self, _event: Any = None) -> None:
+        """按窗口宽度自适应选项卡密度，默认一屏显示所有功能。"""
+        w = self.winfo_width()
+        if w < 400:
+            return
+        mode = "narrow" if w < 960 else ("medium" if w < 1180 else "wide")
+        if mode == getattr(self, "_density_mode", ""):
+            return
+        self._density_mode = mode
+        if mode == "narrow":
+            pad, font_sz = (6, 4), 9
+            short = {
+                " 预设配置 ": " 预设 ", " 插件与功能配置 ": " 插件 ",
+                " 进程与后台 ": " 进程 ", " 开机启动与服务 ": " 开机/服务 ",
+                " 配置整理 ": " 配置整理 ", " 编辑预设文件 ": " 编辑文件 ",
+                " 日志核对 ": " 日志 ", " 常用命令 ": " 命令 ",
+                " 运行输出 ": " 输出 ",
+            }
+        elif mode == "medium":
+            pad, font_sz = (9, 5), 9
+            short = {
+                " 插件与功能配置 ": " 插件与功能 ", " 开机启动与服务 ": " 开机与服务 ",
+                " 编辑预设文件 ": " 编辑文件 ",
+            }
+        else:
+            pad, font_sz = (12, 6), 10
+            short = {}
+        style = ttk.Style(self)
+        style.configure("TNotebook.Tab", padding=pad,
+                        font=("Microsoft YaHei UI", font_sz))
+        style.map("TNotebook.Tab",
+                  padding=[("selected", pad), ("!selected", pad)])
+        for tab, label, _builder in getattr(self, "_tab_defs", []):
+            self.notebook.tab(tab, text=T(short.get(label, label)))
+        self.check_update_btn.configure(text=T("更新" if mode == "narrow" else "检查更新"))
+        if mode == "narrow":
+            self._head_theme_cb.configure(width=8)
+            self._head_lang_cb.configure(width=5)
+        else:
+            self._head_theme_cb.configure(width=14)
+            self._head_lang_cb.configure(width=8)
+        self._set_version_text()
 
     def _rebuild_channel_cards(self) -> None:
         """按窗口宽度把 latest / next / alpha 排成 3 列或 1 列卡片，含直接更新按钮。"""
@@ -3865,25 +4006,33 @@ class LauncherApp(tk.Tk):
                       + (f"\n{text}" if text else ""), "ok" if rc == 0 else "warn")
         self.after(300, poll)
     # ---- 常显「运行输出」窗口 ----
-    def _build_run_panel(self, parent: ttk.Frame) -> None:
-        box = ttk.Frame(parent, style="Panel.TFrame", padding=(10, 8))
-        box.pack(side=tk.BOTTOM, fill=tk.X, pady=(6, 0))
+    def _select_tab(self, tab: Any) -> None:
+        try:
+            self.notebook.select(tab)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _build_run_tab(self, parent: ttk.Frame) -> None:
+        box = ttk.Frame(parent, style="CardFlat.TFrame")
+        box.pack(fill=tk.BOTH, expand=True)
         bar = FlowFrame(box, gap_x=8, gap_y=3, style="CardFlat.TFrame")
         bar.pack(fill=tk.X, pady=(0, 6))
         ttk.Label(bar, text=T("运行输出 · 实时指令与结果"), style="CardTitle.TLabel")
         ttk.Label(bar, text=T("（所有按钮执行结果都会显示在此）"), style="CardSub.TLabel")
-        self.run_height_var = tk.IntVar(value=4)
-        ttk.Button(bar, text=T("展开/收起"), style="Soft.TButton", command=self._toggle_run_panel)
+        self.bg_echo_var = tk.BooleanVar(value=True)
+        self.bg_echo_var.trace_add("write", lambda *_a: self._toggle_bg_echo())
+        ttk.Checkbutton(bar, text=T("记录后台 dsh 进程输出（echo 到本页）"),
+                        variable=self.bg_echo_var).pack(side=tk.LEFT, padx=(4, 0))
         ttk.Button(bar, text=T("复制"), style="Soft.TButton", command=self._copy_run_output)
         ttk.Button(bar, text=T("清空"), style="Soft.TButton", command=self._clear_run_output)
         ttk.Button(bar, text=T("打开运行日志"), style="Soft.TButton", command=self._open_run_log)
 
         body = ttk.Frame(box, style="CardFlat.TFrame")
-        body.pack(fill=tk.X)
+        body.pack(fill=tk.BOTH, expand=True)
         p = self._palette
-        self.run_text = tk.Text(body, height=4, wrap=tk.WORD, font=("Consolas", 9),
-                                 bg=p["RUN_BG"], fg=p["RUN_FG"], insertbackground=p["RUN_FG"],
-                                 relief=tk.FLAT, borderwidth=0, padx=10, pady=7)
+        self.run_text = tk.Text(body, height=12, wrap=tk.WORD, font=("Consolas", 9),
+                                  bg=p["RUN_BG"], fg=p["RUN_FG"], insertbackground=p["RUN_FG"],
+                                  relief=tk.FLAT, borderwidth=0, padx=10, pady=7)
         self.run_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         rysb = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.run_text.yview)
         rysb.pack(side=tk.RIGHT, fill=tk.Y)
@@ -3894,8 +4043,93 @@ class LauncherApp(tk.Tk):
         self.run_text.tag_configure("info", foreground=p["RUN_INFO"])
         self.run_text.tag_configure("time", foreground=p["RUN_TIME"])
         self.run_text.configure(state=tk.DISABLED)
+        self.run_text.tag_configure("dsh", foreground=p["RUN_INFO"])
         self._append_run_output(
             f"[{datetime.now():%H:%M:%S}] {T('等待指令…')}", "info")
+        self._log_read_offset = os.path.getsize(LOG_RUN) if os.path.isfile(LOG_RUN) else 0
+        self._bg_echo_after = None
+        self.after(900, self._poll_dsh_echo)
+
+    def _toggle_bg_echo(self) -> None:
+        if not hasattr(self, "bg_echo_var"):
+            return
+        on = self.bg_echo_var.get()
+        if on and getattr(self, "_bg_echo_after", None) is None:
+            self._log_read_offset = os.path.getsize(LOG_RUN) if os.path.isfile(LOG_RUN) else 0
+            trace_cmd("后台 DSH 输出回显", T("后台 dsh 输出已开始回显。"), "ok")
+            self.after(900, self._poll_dsh_echo)
+        elif not on:
+            if getattr(self, "_bg_echo_after", None) is not None:
+                try:
+                    self.after_cancel(self._bg_echo_after)
+                except Exception:  # noqa: BLE001
+                    pass
+                self._bg_echo_after = None
+            trace_cmd("后台 DSH 输出回显", T("后台 dsh 输出回显已关闭。"), "info")
+
+    def _poll_dsh_echo(self) -> None:
+        """定时把后台 dsh 写入 LOG_RUN 的新增输出 echo 到「运行输出」页。"""
+        self._bg_echo_after = None
+        if not hasattr(self, "bg_echo_var") or not self.bg_echo_var.get():
+            return
+        try:
+            if os.path.isfile(LOG_RUN):
+                size = os.path.getsize(LOG_RUN)
+                off = getattr(self, "_log_read_offset", 0)
+                if size > off:
+                    with open(LOG_RUN, "rb") as fh:
+                        fh.seek(off)
+                        raw = fh.read(size - off)
+                    self._log_read_offset = size
+                    for line in _clean_text(raw.decode("utf-8", errors="replace"), 800).splitlines():
+                        s = line.strip()
+                        if not s:
+                            continue
+                        lvl = "err" if any(k in s.lower() for k in ("error", "failed", "exception")) else "dsh"
+                        self._append_run_output(s, lvl)
+                elif size < off:
+                    self._log_read_offset = size
+        except Exception:  # noqa: BLE001
+            pass
+        self._bg_echo_after = self.after(900, self._poll_dsh_echo)
+
+    def _restart_dsh(self) -> None:
+        """一键重启当前选中的（或首个）dsh 进程。"""
+        if not hasattr(self, "proc_tree"):
+            self._select_tab(self.tab_run)
+            messagebox.showinfo(APP_TITLE, T("未找到运行中的 dsh 进程，请先点“启动 DSH Web”。"), parent=self)
+            return
+        self._refresh_processes(notify_empty=False)
+        sel = self.proc_tree.selection()
+        if not sel:
+            children = self.proc_tree.get_children()
+            sel = children[:1]
+            if sel:
+                self.proc_tree.selection_set(sel[0])
+        if not sel:
+            self._select_tab(self.tab_run)
+            trace_cmd("重启 DSH", T("未找到运行中的 dsh 进程，请先点“启动 DSH Web”。"), "warn")
+            return
+        values = self.proc_tree.item(sel[0], "values")
+        pid = str(values[0]) if len(values) > 0 else ""
+        cmd = str(values[3]) if len(values) > 3 else ""
+        if not messagebox.askyesno(APP_TITLE, T("重启会先强制停止当前选中的 dsh 进程（含子进程），再按原命令行重新启动。继续？"),
+                                   parent=self):
+            return
+        self._select_tab(self.tab_run)
+        trace_cmd(f"taskkill /PID {pid} /T /F", T("重启 DSH 进程"), "info")
+        ok, msg = kill_process_tree(pid)
+        if not ok:
+            trace_cmd("重启 DSH", f"{T('重启 dsh 进程失败：')}{msg}", "err")
+            return
+        time.sleep(0.6)
+        ok2, msg2 = restart_process(cmd, bool(getattr(self, "show_console_var", None)
+                                              and self.show_console_var.get()))
+        if not ok2:
+            trace_cmd("重启 DSH", f"{T('重启 dsh 进程失败：')}{msg2}", "err")
+            return
+        trace_cmd("重启 DSH", T("已重启 dsh 进程（PID %s）。") % pid, "ok")
+        self._refresh_processes(notify_empty=False)
 
     def emit_cmd(self, cmd: str, detail: str = "", level: str = "info") -> None:
         """供后台线程调用：把指令和结果写入常显窗口与运行日志文件。"""
@@ -3906,6 +4140,7 @@ class LauncherApp(tk.Tk):
         # 同步落盘到启动器运行日志，便于「日志核对」页回看
         try:
             with open(LOG_RUN, "a", encoding="utf-8") as fh:
+                self._log_read_offset = fh.tell()
                 fh.write(f"[{ts:%Y-%m-%d %H:%M:%S}] {line.split('] ', 1)[-1]}\n")
         except Exception:  # noqa: BLE001
             pass
@@ -4119,8 +4354,18 @@ class LauncherApp(tk.Tk):
         self._version_result = (local, channels)
         if getattr(self, "_dsh_updating", False):
             return
-        self.version_var.set((T("本机版本：%s") % local) if local
-                             else T("本机版本未知（不影响启动）"))
+        self._version_local = local
+        self._set_version_text()
+
+    def _set_version_text(self) -> None:
+        """按窗口宽度显示完整或精简的本机版本，避免顶部控件被挤出窗口。"""
+        local = getattr(self, "_version_local", "")
+        narrow = getattr(self, "_density_mode", "wide") == "narrow"
+        if not local:
+            self.version_var.set(T("版本未知") if narrow
+                                 else T("本机版本未知（不影响启动）"))
+        else:
+            self.version_var.set(local if narrow else T("本机版本：%s") % local)
 
     def _open_dsh_update_page(self, _event: Any = None) -> None:
         try:
@@ -4352,7 +4597,7 @@ class LauncherApp(tk.Tk):
         sf.pack(fill=tk.BOTH, expand=True)
         body = sf.inner
         ttk.Label(body, text=T("DSH Web 配置启动器"), style="Title.TLabel").pack(anchor=tk.W, pady=(4, 2))
-        ttk.Label(body, text=T("版本 v4.5（三通道更新、运行输出窗口、界面自适应）  ·  作者：毕沧"),
+        ttk.Label(body, text=T("版本 v4.7（三通道更新、全选项卡布局、后台输出 echo、常用命令）  ·  作者：BiCang"),
                   style="Section.TLabel").pack(anchor=tk.W)
         info = (
             T("制作时间：2026-11-29\n\n")
@@ -4416,6 +4661,218 @@ class LauncherApp(tk.Tk):
         if not self.preset_listbox.curselection() and self.preset_listbox.size():
             self.preset_listbox.selection_set(0)
             self._on_select()
+
+    # ---- 预设配置 Tab（原左侧栏改为独立选项卡，给主功能区腾出空间）----
+    def _build_presets_tab(self, parent: ttk.Frame) -> None:
+        top = FlowFrame(parent, gap_x=6, gap_y=4)
+        top.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(top, text=T("当前预设"), style="Section.TLabel")
+        self.cur_preset_var = tk.StringVar(value="—")
+        ttk.Label(top, textvariable=self.cur_preset_var, style="ChannelVer.TLabel")
+        sf = ttk.Frame(parent, style="Card.TFrame", padding=(4, 4))
+        sf.pack(fill=tk.X, pady=(0, 6))
+        self.search_var = tk.StringVar()
+        self.search_entry = ttk.Entry(sf, textvariable=self.search_var)
+        self.search_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.search_entry.bind("<KeyRelease>", lambda _e: self._populate_list())
+        ttk.Button(sf, text="×", width=3, command=self._clear_search).pack(side=tk.LEFT, padx=(2, 0))
+
+        lf = ttk.Frame(parent, style="CardFlat.TFrame")
+        lf.pack(fill=tk.BOTH, expand=True)
+        p = self._palette
+        self.preset_listbox = tk.Listbox(lf, font=("Microsoft YaHei UI", 10), activestyle="none",
+                                         exportselection=False, selectbackground=p["LIST_SEL_BG"],
+                                         selectforeground=p["LIST_SEL_FG"], relief=tk.FLAT,
+                                         highlightthickness=0, bg=p["LIST_BG"], fg=p["LIST_FG"], bd=0)
+        self.preset_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb = ttk.Scrollbar(lf, orient=tk.VERTICAL, command=self.preset_listbox.yview)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        self.preset_listbox.configure(yscrollcommand=sb.set)
+        self.preset_listbox.bind("<<ListboxSelect>>", lambda _e: (self._on_select(), self._sync_cur_preset()))
+        self.preset_listbox.bind("<Double-Button-1>", lambda _e: self.launch())
+
+        lbtn = FlowFrame(parent, gap_x=6, gap_y=4)
+        lbtn.pack(fill=tk.X, pady=(6, 0))
+        ttk.Button(lbtn, text=T("＋ 新建"), command=self._new_preset)
+        ttk.Button(lbtn, text=T("复制"), command=self._copy_preset)
+        ttk.Button(lbtn, text=T("删除"), command=self._delete_preset)
+        ttk.Button(lbtn, text=T("启动 DSH Web"), style="Accent.TButton", command=self.launch)
+        ttk.Label(lbtn, text=T("提示：启动的是全新独立会话，不影响当前页面。"),
+                  style="Sub.TLabel")
+
+    def _sync_cur_preset(self) -> None:
+        if hasattr(self, "cur_preset_var"):
+            sel = self._current_preset()
+            self.cur_preset_var.set(sel.name if sel else "—")
+
+    # ---- 编辑预设文件 Tab：二级选项卡列明所有配置文件 ----
+    def _collect_config_files(self) -> list[tuple[str, str]]:
+        found: list[tuple[str, str]] = []
+        seen: set[str] = set()
+
+        def _add(path: str, label: str) -> None:
+            norm = os.path.normcase(os.path.abspath(path))
+            if norm not in seen and os.path.isfile(path):
+                seen.add(norm)
+                found.append((label, path))
+
+        for name in ("presets.json", "settings.json", "launcher_theme.json",
+                     "autostart-config.json", "service-config.json"):
+            _add(os.path.join(HERE, name), name)
+        for folder in (os.path.join(HERE, "configs"), os.path.join(HERE, "patches")):
+            if os.path.isdir(folder):
+                for root, _dirs, files in os.walk(folder):
+                    for fn in sorted(files):
+                        if fn.lower().endswith((".json", ".yaml", ".yml", ".toml")):
+                            fp = os.path.join(root, fn)
+                            _add(fp, os.path.relpath(fp, HERE).replace("\\", "/"))
+        pf = os.path.join(DSH_HOME, "profiles")
+        if os.path.isdir(pf):
+            for d in sorted(os.listdir(pf)):
+                _add(os.path.join(pf, d, "settings.json"), f"profile/{d}/settings.json")
+        if os.path.isdir(DSH_HOME):
+            for d in sorted(os.listdir(DSH_HOME)):
+                if d.startswith("."):
+                    continue
+                _add(os.path.join(DSH_HOME, d, "settings.json"), f"dsh/{d}/settings.json")
+        return found
+
+    def _build_config_files_tab(self, parent: ttk.Frame) -> None:
+        bar = FlowFrame(parent, gap_x=6, gap_y=4)
+        bar.pack(fill=tk.X, pady=(0, 6))
+        ttk.Label(bar, text=T("所有配置文件（点击二级选项卡切换编辑）"),
+                  style="Section.TLabel")
+        ttk.Button(bar, text=T("刷新"), style="Soft.TButton",
+                   command=self._rebuild_config_files)
+        ttk.Button(bar, text=T("保存"), style="Soft.TButton",
+                   command=self._save_current_config)
+        ttk.Button(bar, text=T("重载"), style="Soft.TButton",
+                   command=self._reload_current_config)
+        ttk.Button(bar, text=T("打开文件"), style="Soft.TButton",
+                   command=self._open_current_config)
+        ttk.Button(bar, text=T("打开所在目录"), style="Soft.TButton",
+                   command=self._open_current_config_dir)
+        ttk.Button(bar, text=T("复制路径"), style="Soft.TButton",
+                   command=self._copy_current_config_path)
+        self.cfg_nb = ttk.Notebook(parent, style="Files.TNotebook")
+        self.cfg_nb.pack(fill=tk.BOTH, expand=True)
+        self._cfg_editors: dict[str, Any] = {}
+        self._rebuild_config_files()
+
+    def _rebuild_config_files(self) -> None:
+        nb = getattr(self, "cfg_nb", None)
+        if nb is None or not nb.winfo_exists():
+            return
+        keep = None
+        try:
+            cur = nb.select()
+            if cur:
+                keep = nb.tab(cur, "text")
+        except Exception:  # noqa: BLE001
+            pass
+        for t in nb.tabs():
+            nb.forget(t)
+        self._cfg_editors = {}
+        files = self._collect_config_files()
+        self._cfg_order = [path for _label, path in files]
+        if not files:
+            ttk.Label(nb, text=T("没有找到可编辑的配置文件。"),
+                      style="Sub.TLabel").pack(anchor=tk.W, pady=10)
+            return
+        for label, path in files:
+            page = ttk.Frame(nb, padding=(4, 4), style="CardFlat.TFrame")
+            # 二级选项卡自动分配等宽，过长文件名会被硬裁切；显示精简标签，完整路径在上方 path_row 展示
+            parts = label.replace("\\", "/").split("/")
+            if len(parts) > 2 and parts[0] in ("dsh", "profile"):
+                folder = parts[1]
+                if len(folder) > 10:
+                    folder = folder[:9] + "…"
+                short = f"{folder}/{parts[-1]}"
+            else:
+                short = label
+            if len(short) > 22:
+                short = short[:19] + "…"
+            nb.add(page, text=f" {short} ")
+            path_row = FlowFrame(page, gap_x=6, gap_y=2, style="CardFlat.TFrame")
+            path_row.pack(fill=tk.X, pady=(0, 4))
+            ttk.Label(path_row, text=path, style="Sub.TLabel")
+            body = ttk.Frame(page, style="CardFlat.TFrame")
+            body.pack(fill=tk.BOTH, expand=True)
+            p = self._palette
+            ed = tk.Text(body, wrap=tk.NONE, font=("Consolas", 9),
+                         bg=p["ENTRY_BG"], fg=p["TEXT"],
+                         insertbackground=p["TEXT"], relief=tk.FLAT,
+                         borderwidth=1, highlightbackground=p["BORDER"])
+            ed.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+            sb = ttk.Scrollbar(body, orient=tk.VERTICAL, command=ed.yview)
+            sb.pack(side=tk.RIGHT, fill=tk.Y)
+            ed.configure(yscrollcommand=sb.set)
+            xsb = ttk.Scrollbar(page, orient=tk.HORIZONTAL, command=ed.xview)
+            xsb.pack(side=tk.BOTTOM, fill=tk.X)
+            ed.configure(xscrollcommand=xsb.set)
+            try:
+                with open(path, "r", encoding="utf-8-sig") as fh:
+                    ed.insert("1.0", fh.read())
+            except Exception as exc:  # noqa: BLE001
+                ed.insert("1.0", f"{T('读取配置文件失败：')}{exc}")
+            ed.configure(undo=True)
+            self._cfg_editors[path] = ed
+        if keep:
+            for tab in nb.tabs():
+                if nb.tab(tab, "text").strip() == keep.strip():
+                    nb.select(tab)
+                    break
+
+    def _current_config_path(self) -> str | None:
+        nb = getattr(self, "cfg_nb", None)
+        if nb is None or not nb.tabs():
+            return None
+        try:
+            idx = nb.index(nb.select())
+            paths = getattr(self, "_cfg_order", [])
+            return paths[idx] if 0 <= idx < len(paths) else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _save_current_config(self) -> None:
+        path = self._current_config_path()
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(self._cfg_editors[path].get("1.0", tk.END))
+            trace_cmd("保存配置文件", f"{T('配置文件已保存：')}{os.path.basename(path)}", "ok")
+        except Exception as exc:  # noqa: BLE001
+            trace_cmd("保存配置文件", f"{T('保存配置文件失败：\n')}{exc}", "err")
+
+    def _reload_current_config(self) -> None:
+        path = self._current_config_path()
+        if not path:
+            return
+        try:
+            with open(path, "r", encoding="utf-8-sig") as fh:
+                text = fh.read()
+            ed = self._cfg_editors[path]
+            ed.delete("1.0", tk.END)
+            ed.insert("1.0", text)
+            trace_cmd("重载配置文件", os.path.basename(path), "ok")
+        except Exception as exc:  # noqa: BLE001
+            trace_cmd("重载配置文件", f"{T('读取配置文件失败：')}{exc}", "err")
+
+    def _open_current_config(self) -> None:
+        path = self._current_config_path()
+        if path:
+            self._open_file(path)
+
+    def _open_current_config_dir(self) -> None:
+        path = self._current_config_path()
+        if path:
+            self._open_file(os.path.dirname(path))
+
+    def _copy_current_config_path(self) -> None:
+        path = self._current_config_path()
+        if path:
+            self._copy_text(path)
 
     def _build_launch_tab(self, parent: ttk.Frame) -> None:
         detail = ttk.LabelFrame(parent, text=T("预设详情"), padding=(8, 5))
@@ -4528,8 +4985,14 @@ class LauncherApp(tk.Tk):
         ttk.Button(pbtns, text=T("重启选中进程"), command=self._restart_selected_process)
         ttk.Button(pbtns, text=T("强制停止选中"), command=self._stop_selected_process)
 
+    # ---- 开机启动与服务 Tab ----
+    def _build_boot_service_tab(self, parent: ttk.Frame) -> None:
+        if sys.platform != "win32":
+            ttk.Label(parent, text=T("进程 / 开机启动 / 服务管理仅支持 Windows。")).pack(anchor=tk.W)
+            return
+
         # 开机启动
-        boot_box = ttk.LabelFrame(parent, text=T("开机启动（登录 Windows 后自动启动一个 dsh，无需管理员）"), padding=10)
+        boot_box = ttk.LabelFrame(parent, text=T("开机启动（登录 Windows 后仅系统托盘常驻，无需管理员）"), padding=10)
         boot_box.pack(fill=tk.X, pady=(10, 0))
         self.autostart_status_var = tk.StringVar(value="")
         ttk.Label(boot_box, textvariable=self.autostart_status_var).pack(anchor=tk.W)
@@ -4538,7 +5001,9 @@ class LauncherApp(tk.Tk):
         ttk.Button(bout, text=T("启用（用当前预设）"), command=self._enable_autostart)
         ttk.Button(bout, text=T("关闭开机启动"), command=self._disable_autostart)
         boot_hint = ttk.Label(boot_box,
-                              text=T("提示：改了预设的端口/浏览器选项后，重新点一次“启用”以刷新。"),
+                              text=T("提示：启用后桌面与任务栏不显示窗口，仅在通知区域留存托盘图标；"
+                                     "双击托盘图标可唤出界面。后台 dsh 不弹控制台、不自动打开浏览器。"
+                                     "改了预设后请重新点一次“启用”以刷新。"),
                               style="Sub.TLabel")
         boot_hint.pack(anchor=tk.W, fill=tk.X, pady=(6, 0))
         bind_wraplength(boot_hint, boot_box, pad=8)
@@ -4561,7 +5026,8 @@ class LauncherApp(tk.Tk):
         ttk.Button(sbtns, text=T("停止服务"), command=lambda: self._service_ctl("stop"))
 
     def _refresh_status(self) -> None:
-        self.autostart_status_var.set(T("开机启动：已启用") if autostart_enabled() else T("开机启动：未启用"))
+        self.autostart_status_var.set(T("开机托盘自启：已启用") if autostart_enabled()
+                                      else T("开机托盘自启：未启用"))
         self.svc_status_var.set(T("服务状态：%s") % service_status())
 
     def _refresh_processes(self, notify_empty: bool = False) -> None:
@@ -6146,12 +6612,15 @@ class LauncherApp(tk.Tk):
             messagebox.showerror(APP_TITLE, f"{T('无法打开链接：\n')}{exc}")
 
     # ---- 启动 ----
-    def launch(self) -> None:
+    def launch(self, silent: bool = False) -> None:
         preset = self._current_preset()
         if not preset:
             return
         dsh_exe, is_electron = find_dsh()
         if not dsh_exe:
+            if silent:
+                trace_cmd("启动 DSH", T("未在 PATH 中找到 dsh 命令"), "err")
+                return
             messagebox.showerror(APP_TITLE, T("未在 PATH 中找到 dsh 命令。\n请确认 DSH CLI 已安装并加入 PATH，或从能运行 dsh 的终端启动本工具。"))
             return
         profile = self.profile_combo.get() or preset.profile
@@ -6165,7 +6634,7 @@ class LauncherApp(tk.Tk):
             port = str(pick_free_port())
             self.port_var.set(port)
         no_open = self.no_open_var.get() if hasattr(self, "no_open_var") else False
-        if is_electron and (port or no_open):
+        if is_electron and (port or no_open) and not silent:
             messagebox.showwarning(APP_TITLE,
                 T("当前 PATH 中的 dsh 是桌面版包装器，不支持自定义端口 / 不打开浏览器选项。\n")
                  + T("这些设置可能被忽略。建议安装真实的 DSH CLI 并放在 PATH 靠前位置。"))
@@ -6176,14 +6645,17 @@ class LauncherApp(tk.Tk):
             effective_port = int(port)
         if effective_port is not None and port_in_use(effective_port):
             # 端口被占用必须换端口，否则 dsh 会静默失败（点启动没反应）
-            choice = messagebox.askyesno(
-                APP_TITLE,
-                f"{T('端口 ')}{effective_port}{T(' 已被占用（可能已有 dsh 实例在跑）。\n\n')}"
-                 + T("是否自动换一个空闲端口启动？\n")
-                 + T("· 是(Y)：换端口启动（推荐）\n")
-                 + T("· 否(N)：取消本次启动"))
-            if not choice:
-                return
+            if not silent:
+                choice = messagebox.askyesno(
+                    APP_TITLE,
+                    f"{T('端口 ')}{effective_port}{T(' 已被占用（可能已有 dsh 实例在跑）。\n\n')}"
+                     + T("是否自动换一个空闲端口启动？\n")
+                     + T("· 是(Y)：换端口启动（推荐）\n")
+                     + T("· 否(N)：取消本次启动"))
+                if not choice:
+                    return
+            else:
+                trace_cmd("启动 DSH", f"{T('端口 ')}{effective_port}{T(' 已占用，自动换空闲端口')}", "warn")
             port = str(pick_free_port())
             self.port_var.set(port)
             no_open = self.no_open_var.get() if hasattr(self, "no_open_var") else False
@@ -6196,11 +6668,15 @@ class LauncherApp(tk.Tk):
         cmd[0] = dsh_exe
         missing = [raw for raw in patches if resolve_patch(raw) is None]
         if missing:
-            ok = messagebox.askyesno(APP_TITLE, T("以下 patch 未找到，仍要继续吗？\n\n") + "\n".join(missing)
-                                     + T("\n\n原样传给 dsh 可能导致启动失败。"))
-            if not ok:
-                return
-        show_console = self.show_console_var.get() if hasattr(self, "show_console_var") else False
+            if silent:
+                trace_cmd("启动 DSH", T("以下 patch 未找到：") + ", ".join(missing), "warn")
+            else:
+                ok = messagebox.askyesno(APP_TITLE, T("以下 patch 未找到，仍要继续吗？\n\n") + "\n".join(missing)
+                                         + T("\n\n原样传给 dsh 可能导致启动失败。"))
+                if not ok:
+                    return
+        show_console = (False if silent else
+                        (self.show_console_var.get() if hasattr(self, "show_console_var") else False))
         # 每次启动写一条分隔标记，便于在「日志核对」页区分多次运行。
         try:
             with open(LOG_RUN, "a", encoding="utf-8") as fh:
@@ -6214,10 +6690,13 @@ class LauncherApp(tk.Tk):
         # 关键：不能用 Tee-Object——PowerShell 5.1 的它默认写 UTF-16LE（FF FE BOM），
         # 与 Python 分隔标记的 UTF-8 混在一个文件里，读出来全是乱码。改用
         # StreamWriter 显式写 UTF-8（无 BOM），同时 Write-Output 回显到窗口。
+        # 以 FileShare.ReadWrite 打开日志：dsh 常驻期间启动器仍能追加写入，避免文件被独占锁死。
         inner = ("Set-Location " + ps_quote(LAUNCH_CWD) + "; "
                  "$host.UI.RawUI.WindowTitle = " + ps_quote("DSH Web - " + profile) + "; "
-                 "$sw = New-Object System.IO.StreamWriter(" + ps_quote(LOG_RUN)
-                 + ", $true, (New-Object System.Text.UTF8Encoding $false)); "
+                 "$fs = [System.IO.File]::Open(" + ps_quote(LOG_RUN)
+                 + ", [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, "
+                 + "[System.IO.FileShare]::ReadWrite); "
+                 "$sw = New-Object System.IO.StreamWriter($fs, (New-Object System.Text.UTF8Encoding $false)); "
                  "$sw.AutoFlush = $true; "
                  "& " + ps_quote(cmd[0]) + " " + " ".join(ps_quote(a) for a in cmd[1:])
                  + " 2>&1 | ForEach-Object { $sw.WriteLine($_); Write-Output $_ }; "
@@ -6260,17 +6739,15 @@ class LauncherApp(tk.Tk):
                 mode = T("PowerShell窗口") if show_console else T("后台运行")
                 fh.write(f"{datetime.now():%Y-%m-%d %H:%M:%S}  [{mode}]  {subprocess.list2cmdline(cmd)}\n")
             port_hint = f"{T('，端口 ')}{port}" if port else T("（默认 3080）")
-            if show_console:
-                messagebox.showinfo(APP_TITLE,
-                    f"{T('已在新 PowerShell 窗口启动 DSH Web')}{port_hint}。\n\n"
-                     + T("窗口会保持打开，可查看日志；关闭该窗口即停止这个 dsh 实例。")
-                     + T("\n输出也会同步写入「日志核对」页的启动器运行日志。"))
-            else:
-                messagebox.showinfo(APP_TITLE,
-                    f"{T('已在后台启动 DSH Web')}{port_hint}{T('。\n无控制台窗口弹出；dsh 输出已写入「日志核对」页的启动器运行日志。\n\n')}"
-                     + T("如需一个可见、可手动关闭的窗口，请勾选“用可见 PowerShell 窗口启动”后重试。"))
+            msg = (T("已在新 PowerShell 窗口启动 DSH Web") if show_console
+                   else T("已在后台启动 DSH Web")) + port_hint + T("。")
+            trace_cmd("启动 DSH Web", msg, "ok")
+            self.after(80, lambda: self._select_tab(self.tab_run))
         except Exception as exc:  # noqa: BLE001
-            messagebox.showerror(APP_TITLE, f"{T('启动失败：\n')}{exc}")
+            detail = f"{T('启动失败：\n')}{exc}"
+            trace_cmd("启动 DSH Web", detail, "err")
+            if not silent:
+                messagebox.showerror(APP_TITLE, detail, parent=self)
 
 
 def run_preset_headless(name: str, port: str = "", no_open: bool = True) -> None:
@@ -6310,6 +6787,23 @@ def main() -> None:
         except Exception:
             pass
     argv = sys.argv[1:]
+    if "--tray-autostart" in argv:
+        cfg_path = ""
+        if "--autostart-config" in argv:
+            i = argv.index("--autostart-config")
+            cfg_path = argv[i + 1] if i + 1 < len(argv) else ""
+        cfg = {}
+        try:
+            with open(cfg_path, "r", encoding="utf-8-sig") as fh:
+                cfg = json.load(fh)
+        except Exception:  # noqa: BLE001
+            pass
+        app = LauncherApp(tray_only=True)
+        if app.tray.available:
+            app.tray.ensure()
+        app.start_tray_autostart(cfg)
+        app.mainloop()
+        return
     if "--autostart-config" in argv:
         idx = argv.index("--autostart-config")
         cfg_path = argv[idx + 1] if idx + 1 < len(argv) else ""
